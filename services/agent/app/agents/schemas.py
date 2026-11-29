@@ -1,9 +1,9 @@
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, computed_field, field_validator
 
-from app.constants import POSSIBLE_FIT_SCORE, STRONG_FIT_SCORE
+from app.constants import POSSIBLE_FIT_SCORE, STRONG_FIT_SCORE, TOKEN_PRICES, WEB_SEARCH_PRICE
 from app.sources.base import WorkplaceType
 
 DEFAULT_JOBS_PER_SEARCH = 10
@@ -123,6 +123,13 @@ class Usage(BaseModel):
         self.cache_read_input_tokens += getattr(usage, "cache_read_input_tokens", 0) or 0
         self.cache_creation_input_tokens += getattr(usage, "cache_creation_input_tokens", 0) or 0
         self.web_search_requests += getattr(getattr(usage, "server_tool_use", None), "web_search_requests", 0) or 0
+
+    @computed_field
+    @property
+    def cost(self) -> float:
+        """Dollars for these tokens and web searches at the prices in app.constants."""
+        tokens = sum(getattr(self, kind) * price for kind, price in TOKEN_PRICES.items()) / 1_000_000
+        return tokens + self.web_search_requests * WEB_SEARCH_PRICE
 
 
 class CompanyName(BaseModel):

@@ -45,10 +45,12 @@ describe("costs", () => {
     cache_read_input_tokens: 0,
     cache_creation_input_tokens: 0,
     web_search_requests: 2,
+    cost: 0.62,
   };
 
-  it("prices tokens and web searches", () => {
-    expect(runCost(usage)).toBeCloseTo(0.1 + 0.5 + 0.02);
+  it("reads the cost saved with a run, or 0 without one", () => {
+    expect(runCost(usage)).toBe(0.62);
+    expect(runCost({})).toBe(0);
     expect(runCost(null)).toBe(0);
   });
 

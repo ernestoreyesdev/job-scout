@@ -22,7 +22,7 @@ from app.agents.scoring.prompts import FIT_SYSTEM
 from app.config import get_settings
 from app.db import service_db
 from app.telemetry import prompt_version
-from evals.results import EVAL_CONCURRENCY, busiest_account, eval_client, print_cost, save_result, skip, usage_cost
+from evals.results import EVAL_CONCURRENCY, busiest_account, eval_client, print_cost, save_result, skip
 
 JOBS = 10
 REPEATS = 5
@@ -80,7 +80,7 @@ def main() -> None:
     single = summarize([r["scores"] for r in results])
     averaged = summarize([r["steadied"] for r in results])
     usage = calls.usage()
-    cost = usage_cost(usage)
+    cost = usage.cost
     metrics = {"jobs": len(results), "repeats": REPEATS, **single, "steadied": averaged, "results": results}
     for name, summary in (("Single scores", single), ("Averaged near a cut", averaged)):
         flips = ", ".join(f"{cut}: {count}" for cut, count in summary["label_flips"].items())

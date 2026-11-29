@@ -29,7 +29,7 @@ from app.db import service_db
 from app.embeddings import embed_jobs, job_text
 from app.sources.base import Posting
 from app.telemetry import prompt_version
-from evals.results import EVAL_CONCURRENCY, busiest_account, eval_client, print_cost, save_result, skip, usage_cost
+from evals.results import EVAL_CONCURRENCY, busiest_account, eval_client, print_cost, save_result, skip
 
 CUTS = (POSSIBLE_FIT_SCORE, 60, STRONG_FIT_SCORE, 80)
 HOLD_OUT_EVERY = 3
@@ -164,7 +164,7 @@ def main() -> None:
             scored = [first, *pool.map(score, held[1:], [arm] * (len(held) - 1))]
         results[name] = report(name, scored)
     usage = log.usage()
-    cost = usage_cost(usage)
+    cost = usage.cost
     print()
     print_cost(usage)
     save_result(

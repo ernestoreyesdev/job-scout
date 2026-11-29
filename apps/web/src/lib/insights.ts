@@ -17,10 +17,8 @@ export const DEFAULT_CUT = STRONG_FIT_SCORE;
 const FURTHEST = new WeakMap<FunnelJob, number>();
 /** Marked jobs needed before precision and recall mean much. */
 export const MIN_LABELED = 30;
-/** The model PRICES are for. */
+/** The model whose prices the agent saves run costs at. */
 export const PRICED_MODEL = "Claude Haiku 5.5";
-/** PRICED_MODEL prices in dollars per million tokens, and per web search. */
-const PRICES = { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125, webSearch: 0.01 };
 
 export type ScoredJob = Pick<ApplicationRow, "fit_score" | "fit_label" | "status"> & { source: JobSourceRow };
 
@@ -90,17 +88,9 @@ export function statsBySource(jobs: ScoredJob[]): SourceStats[] {
     .sort((a, b) => b.scored - a.scored);
 }
 
-/** Dollar cost of a run's tokens and web searches at Haiku prices. */
-export function runCost(usage: RunUsage | null): number {
-  if (!usage) return 0;
-  return (
-    (usage.input_tokens * PRICES.input +
-      usage.output_tokens * PRICES.output +
-      usage.cache_read_input_tokens * PRICES.cacheRead +
-      usage.cache_creation_input_tokens * PRICES.cacheWrite) /
-      1_000_000 +
-    (usage.web_search_requests ?? 0) * PRICES.webSearch
-  );
+/** Dollar cost the agent saved with a run's token counts, 0 when it has none. */
+export function runCost(usage: Pick<RunUsage, "cost"> | null): number {
+  return usage?.cost ?? 0;
 }
 
 export type CostSummary = { total: number; perSearch: number | null; thisMonth: number };

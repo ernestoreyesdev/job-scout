@@ -10,8 +10,6 @@ from app.db import Rest
 from app.sources.base import Posting, SourceName
 from app.telemetry import CallLog, RecordingClient
 
-# Haiku 5.5 prices per million tokens: input, output, cache read, cache write.
-PRICES = (0.10, 0.50, 0.01, 0.125)
 # Claude calls an eval makes at once.
 EVAL_CONCURRENCY = 4
 
@@ -31,15 +29,9 @@ def save_result(
     )
 
 
-def usage_cost(usage: Usage) -> float:
-    """Dollars for a run's tokens at PRICES."""
-    tokens = (usage.input_tokens, usage.output_tokens, usage.cache_read_input_tokens, usage.cache_creation_input_tokens)
-    return sum(n * price / 1_000_000 for n, price in zip(tokens, PRICES, strict=True))
-
-
 def print_cost(usage: Usage) -> None:
-    """Prints a run's cost at PRICES and its token counts."""
-    print(f"Cost: ${usage_cost(usage):.3f} ({usage.input_tokens:,} input, {usage.output_tokens:,} output tokens)")
+    """Prints a run's cost and its token counts."""
+    print(f"Cost: ${usage.cost:.3f} ({usage.input_tokens:,} input, {usage.output_tokens:,} output tokens)")
 
 
 def skip(service: Rest, eval_name: str, message: str) -> None:

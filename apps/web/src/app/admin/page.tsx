@@ -18,13 +18,6 @@ const ACTIVE_DAYS = 7;
 const CHART_DAYS = 14;
 const RECENT_FAILURES = 8;
 const BYTES_PER_KB = 1024;
-const NO_USAGE: Required<RunUsage> = {
-  input_tokens: 0,
-  output_tokens: 0,
-  cache_read_input_tokens: 0,
-  cache_creation_input_tokens: 0,
-  web_search_requests: 0,
-};
 /** Values the agent, the workflows and Supabase set, shown in the page's text. */
 const RUN_TIME_LIMIT_MINUTES = 10;
 const FRESH_BOARD_HOURS = 25;
@@ -766,13 +759,12 @@ function ModelQualitySection({ stats }: { stats: AdminStats }) {
           </TableHeader>
           <TableBody>
             {stats.model_weeks.map((row) => {
-              const usage = filledUsage(row.search_usage);
               const problems = row.errors + row.broken;
               return (
                 <TableRow key={row.week}>
                   <TableCell className="tabular-nums">{row.week}</TableCell>
                   <TableCell className="text-right tabular-nums">{row.searches}</TableCell>
-                  <TableCell className="text-right tabular-nums">{row.searches ? DOLLARS.format(runCost(usage) / row.searches) : "–"}</TableCell>
+                  <TableCell className="text-right tabular-nums">{row.searches ? DOLLARS.format(runCost(row.search_usage) / row.searches) : "–"}</TableCell>
                   <TableCell className="text-right tabular-nums">{row.calls.toLocaleString()}</TableCell>
                   <TableCell className={cn("text-right tabular-nums", problems > 0 && "text-destructive")}>{share(problems, row.calls)}</TableCell>
                   <TableCell className="text-right tabular-nums">{row.median_ms === null ? "–" : seconds(row.median_ms)}</TableCell>
@@ -842,10 +834,4 @@ async function StorageNote({ boards }: { boards: number }) {
 /** Milliseconds between two timestamps. */
 function durationMs(start: string, end: string): number {
   return new Date(end).getTime() - new Date(start).getTime();
-}
-
-/** Token counts with every missing or null field as 0. */
-function filledUsage(partial: Partial<RunUsage>): Required<RunUsage> {
-  const entries = Object.keys(NO_USAGE).map((key) => [key, partial[key as keyof RunUsage] ?? 0]);
-  return Object.fromEntries(entries) as Required<RunUsage>;
 }

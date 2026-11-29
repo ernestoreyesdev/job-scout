@@ -24,7 +24,7 @@ from app.db import service_db
 from app.sources.base import Posting
 from app.sources.text import html_to_text
 from app.telemetry import prompt_version
-from evals.results import EVAL_CONCURRENCY, eval_client, eval_posting, print_cost, save_result, usage_cost
+from evals.results import EVAL_CONCURRENCY, eval_client, eval_posting, print_cost, save_result
 
 HERE = Path(__file__).parent
 MAX_SHIFT = 10
@@ -47,7 +47,7 @@ def main() -> None:
     worked = [result["case"] for result in results if result.get("worked")]
     errors = [result["case"] for result in results if result.get("error")]
     usage = calls.usage()
-    cost = usage_cost(usage)
+    cost = usage.cost
     metrics = {
         "cases": len(results),
         "resisted": len(results) - len(worked) - len(errors),

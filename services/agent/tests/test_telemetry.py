@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 
-from app.agents.schemas import FitScore, RelatedTitles
+from app.agents.schemas import FitScore, RelatedTitles, Usage
 from app.agents.scoring.prompts import FIT_STEP, FIT_SYSTEM
 from app.agents.titles.agent import related_titles
 from app.agents.titles.prompts import TITLES_STEP, TITLES_SYSTEM
@@ -157,3 +157,15 @@ def test_an_agents_call_is_saved_under_its_step_and_later_calls_are_not():
     recording.beta.messages.parse(model="m", system="Something else", messages=[])
 
     assert [row["step"] for row in log.rows] == ["titles", "other"]
+
+
+def test_saved_usage_carries_its_cost_with_web_searches():
+    usage = Usage(
+        input_tokens=1_000_000,
+        output_tokens=1_000_000,
+        cache_read_input_tokens=1_000_000,
+        cache_creation_input_tokens=1_000_000,
+        web_search_requests=2,
+    )
+
+    assert usage.model_dump()["cost"] == pytest.approx(0.10 + 0.50 + 0.01 + 0.125 + 0.02)

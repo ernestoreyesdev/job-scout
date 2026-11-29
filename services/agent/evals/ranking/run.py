@@ -41,7 +41,7 @@ from app.sources import describe
 from app.sources.base import FEED_SOURCES, Posting
 from app.sources.filters import matches_rule
 from app.telemetry import ContextThreadPool, prompt_version
-from evals.results import eval_client, print_cost, save_result, skip, usage_cost
+from evals.results import eval_client, print_cost, save_result, skip
 
 DEFAULT_CUT = STRONG_FIT_SCORE
 # Recent runs read to find the latest scored search.
@@ -131,7 +131,7 @@ def main() -> None:
     both = {posting_id for posting_id, _ in by_title} & {posting_id for posting_id, _ in by_resume}
     print(f"\n{len(both)} jobs are in both pools")
     usage = calls.usage()
-    cost = usage_cost(usage)
+    cost = usage.cost
     print_cost(usage)
     save_result(
         db,

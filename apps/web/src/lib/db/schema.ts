@@ -192,6 +192,7 @@ export type RunUsage = {
   cache_read_input_tokens: number;
   cache_creation_input_tokens: number;
   web_search_requests?: number;
+  cost?: number;
 };
 
 export type CompanyRow = {
