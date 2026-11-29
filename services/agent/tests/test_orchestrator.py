@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, Literal
 
+import httpx
 import pytest
 
 from app.agents import orchestrator
@@ -1510,3 +1511,32 @@ def test_searches_sharing_a_job_cache_read_saved_jobs_and_each_live_board_once_a
     assert len(posts_read) == 2
     assert results[0].found == results[1].found == 2
 
+
+def test_a_refresh_fetches_a_board_it_couldnt_reach_once_more_at_the_end():
+    service = FakeRest(companies=[company("acme"), company("flaky"), company("down")])
+    calls: list[str] = []
+
+    def fetcher(source: str, board: str, name: str) -> list[Posting]:
+        calls.append(board)
+        if board == "down" or (board == "flaky" and calls.count("flaky") == 1):
+            raise RuntimeError("429 Too Many Requests")
+        return [posting(board, "Engineer")]
+
+    summary = orchestrator.refresh_boards(service, fetcher)
+
+    assert (calls.count("acme"), calls.count("flaky"), calls.count("down")) == (1, 2, 2)
+    assert (summary["boards"], summary["failures"]) == (2, 1)
+    outcomes = sorted((fetch["board"], fetch["outcome"]) for fetch in summary["board_fetches"])
+    assert outcomes == [("ashby/acme", "ok"), ("ashby/down", "unreachable"), ("ashby/flaky", "ok")]
+
+
+def test_a_failed_fetch_logs_the_wait_the_system_asked_for(caplog: pytest.LogCaptureFixture):
+    def fetcher(source: str, board: str, name: str) -> list[Posting]:
+        request = httpx.Request("POST", "https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/careers/jobs")
+        response = httpx.Response(429, headers={"Retry-After": "120"}, request=request)
+        raise httpx.HTTPStatusError("429 Too Many Requests", request=request, response=response)
+
+    orchestrator.fetch_boards(orchestrator.searchable_boards([company("acme")]), fetcher, lambda _: None)
+
+    [record] = [record for record in caplog.records if record.getMessage().startswith("fetching ashby/acme failed")]
+    assert record.__dict__["retry_after"] == "120"

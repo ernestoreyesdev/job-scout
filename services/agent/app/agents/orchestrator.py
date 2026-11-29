@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, NamedTuple
 
+import httpx
+
 from app.agents.discovery.agent import FoundBoard, discover_boards, find_company_boards, name_companies
 from app.agents.hiring_threads.agent import HiringPost, cached_recent_posts, extract_jobs, post_id
 from app.agents.hiring_threads.prompts import EXTRACTION_STEP
@@ -900,7 +902,8 @@ def fetch_boards(
                 record("gone")
             return
         except Exception as error:
-            logger.warning("fetching %s failed: %s", key, error, extra={"board": key})
+            asked = error.response.headers.get("Retry-After") if isinstance(error, httpx.HTTPStatusError) else None
+            logger.warning("fetching %s failed: %s", key, error, extra={"board": key, "retry_after": asked})
             with lock:
                 unreachable.append(key)
                 record("unreachable")
@@ -966,7 +969,8 @@ def refresh_boards(
     """
     Marks earlier refreshes that were cut off as stopped and, with a Claude
     client, grows the directory with grow_directory. Then fetches every
-    directory board from its system except staffing agencies, saves the jobs,
+    directory board from its system except staffing agencies, fetching the
+    unreachable ones once more at the end, saves the jobs,
     closes the ones no longer listed, keeps one directory entry per company
     name, embeds every open job that has none from the description just
     fetched, deletes jobs closed STALE_JOB_DAYS ago that nobody tracks, and
@@ -987,7 +991,7 @@ def refresh_boards(
     directory = service.select("companies", {"select": "id,source,board,name,found_by,missed_checks,kind,open_jobs"})
     directory.sort(key=lambda c: c.get("open_jobs") or 0, reverse=True)
     boards = searchable_boards(directory)
-    fetched, gone, unreachable, fetches = fetch_boards(boards, fetcher, lambda _: None)
+    fetched, gone, unreachable, fetches = refetch_unreachable(boards, fetcher, fetch_boards(boards, fetcher, lambda _: None))
     gone_companies = [c for c in directory if (c["source"], c["board"]) in gone]
     new, closed = record_board_checks(service, boards, fetched, gone_companies, since=refresh["started_at"])
     remove_duplicate_names(service)
@@ -1277,3 +1281,19 @@ def discover_new(
 def fetched_descriptions(fetched: dict[BoardKey, list[Posting]]) -> dict[tuple[str, str], str]:
     """The descriptions boards listed, by (source, external id), which embedding reads in place of fetching each job."""
     return {(p.source, p.external_id): p.description for postings in fetched.values() for p in postings}
+
+
+def refetch_unreachable(
+    boards: list[Board],
+    fetcher: Callable[[str, str, str], list[Posting]],
+    first: tuple[dict[BoardKey, list[Posting]], list[BoardKey], list[str], list[dict[str, Any]]],
+) -> tuple[dict[BoardKey, list[Posting]], list[BoardKey], list[str], list[dict[str, Any]]]:
+    """Fetches the boards a fetch_boards result couldn't reach once more and merges both; a retried board keeps only its second fetch."""
+    fetched, gone, unreachable, fetches = first
+    retried = set(unreachable)
+    retry = [entry for entry in boards if board_label(entry.key) in retried]
+    if not retry:
+        return first
+    again, gone_again, still, fetches_again = fetch_boards(retry, fetcher, lambda _: None)
+    kept = [fetch for fetch in fetches if fetch["board"] not in retried]
+    return {**fetched, **again}, gone + gone_again, still, kept + fetches_again
