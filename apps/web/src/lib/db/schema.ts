@@ -317,6 +317,74 @@ export type LessonRow = {
   updated_at: string;
 };
 
+type StepCalls = RunUsage & {
+  step: string;
+  calls: number;
+  errors: number;
+  median_ms: number;
+  p95_ms: number;
+};
+
+type BoardFetches = { fetches: number; failures: number; cached: number; median_ms: number | null; max_ms: number | null; jobs: number };
+
+export type AdminStats = {
+  generated_at: string;
+  days: number;
+  max_missed_checks: number;
+  key_hint: string | null;
+  users: { total: number; active: number; new_this_month: number; deleted: number };
+  runs: (Pick<AgentRunRow, "id" | "kind" | "status" | "error" | "error_code" | "created_at" | "finished_at" | "usage" | "timings"> & {
+    unreachable_boards: string[];
+    run_error: { detail: string } | null;
+  })[];
+  calls: StepCalls[];
+  boards: {
+    sources: (BoardFetches & { source: string; total_ms: number })[];
+  };
+  vitals: { page: string; metric: WebVitalRow["metric"]; count: number; median: number; p75: number }[];
+  model_weeks: {
+    week: string;
+    calls: number;
+    errors: number;
+    broken: number;
+    median_ms: number | null;
+    cache_share: number | null;
+    searches: number;
+    search_usage: Partial<RunUsage>;
+    scored: number;
+    average_score: number | null;
+    rated: number;
+    good: number;
+  }[];
+  prompt_versions: { step: string; prompt_version: string | null; model: string; calls: number; first: string; last: string }[];
+  score_versions: {
+    prompt_version: string | null;
+    model: string | null;
+    scored: number;
+    average_score: number;
+    rated: number;
+    good: number;
+    predicted_good: number;
+    predicted_good_correct: number;
+  }[];
+  evals: { eval: string; model: string | null; prompt_version: string | null; metrics: Record<string, unknown>; cost: number | null; created_at: string }[];
+  refreshes: {
+    id: string;
+    started_at: string;
+    finished_at: string | null;
+    stopped_at: string | null;
+    boards: number;
+    jobs: number;
+    new_jobs: number;
+    closed_jobs: number;
+    embedded_jobs: number;
+    deleted_jobs: number;
+    failures: number;
+  }[];
+  companies: { name: string; source: string; board: string; kind: CompanyKindRow | null; open_jobs: number; missed_checks: number }[];
+  labels: { fit_score: number | null; fit_label: FitLabelRow | null }[];
+};
+
 /** The database shape supabase-js types queries with; `__InternalSupabase` sets its PostgREST behavior. */
 export type Database = {
   __InternalSupabase: { PostgrestVersion: "12" };
@@ -415,7 +483,7 @@ export type Database = {
     Views: { [_ in never]: never };
     Functions: {
       reposted_postings: { Args: { job_ids: string[]; days: number }; Returns: { id: string }[] };
-      admin_stats: { Args: Record<string, never>; Returns: Record<string, unknown> };
+      admin_stats: { Args: Record<string, never>; Returns: AdminStats };
       admin_storage: { Args: Record<string, never>; Returns: { bytes: number; unembedded: number } };
     };
     Enums: {

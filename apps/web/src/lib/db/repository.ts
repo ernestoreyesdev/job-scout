@@ -1,6 +1,7 @@
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 
 import type {
+  AdminStats,
   RunSummary,
   ApplicationEventRow,
   ApplicationRow,
@@ -390,10 +391,10 @@ export class JobFinderRepository {
   }
 
   /** Everything the admin page shows, from the admin_stats database function; it refuses anyone but an admin. */
-  async getAdminStats<T>(): Promise<T> {
+  async getAdminStats(): Promise<AdminStats> {
     const { data, error } = await this.client.rpc("admin_stats");
     if (error) throw error;
-    return data as T;
+    return data;
   }
 
   /** The user's own lessons and their learned ones confirmed within LESSON_FADE_DAYS, oldest first. */

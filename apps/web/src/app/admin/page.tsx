@@ -7,7 +7,7 @@ import { SectionCard } from "@/components/section-card";
 import { StatTile } from "@/components/stat-tile";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PageReady } from "@/components/web-vitals";
-import { BYTES_PER_MB, DAY_MS, STRONG_FIT_SCORE, type AgentRunRow, type CompanyKindRow, type FitLabelRow, type RunUsage, type WEB_VITALS } from "@/lib/db";
+import { BYTES_PER_MB, DAY_MS, STRONG_FIT_SCORE, type AdminStats } from "@/lib/db";
 import { MIN_LABELED, PRICED_MODEL, accuracyByCut, runCost, summarizeCosts } from "@/lib/insights";
 import { ISO_DAY, PERCENT } from "@/lib/format";
 import { getAdminSource } from "@/lib/repository";
@@ -42,14 +42,6 @@ const VITAL_COLUMNS = [
   { metric: "CLS", label: "Layout shift", stat: "p75" },
 ] as const;
 
-type StepCalls = RunUsage & {
-  step: string;
-  calls: number;
-  errors: number;
-  median_ms: number;
-  p95_ms: number;
-};
-
 const STEP_LABELS: Record<string, string> = {
   companies: "Checking companies",
   hacker_news: "Hacker News posts",
@@ -70,66 +62,6 @@ const EVAL_LABELS: Record<string, string> = {
   consistency: "Scoring the same job again",
 };
 
-type BoardFetches = { fetches: number; failures: number; cached: number; median_ms: number | null; max_ms: number | null; jobs: number };
-
-type AdminStats = {
-  generated_at: string;
-  days: number;
-  max_missed_checks: number;
-  key_hint: string | null;
-  users: { total: number; active: number; new_this_month: number; deleted: number };
-  runs: (Pick<AgentRunRow, "id" | "kind" | "status" | "error" | "error_code" | "created_at" | "finished_at" | "usage" | "timings"> & {
-    unreachable_boards: string[];
-    run_error: { detail: string } | null;
-  })[];
-  calls: StepCalls[];
-  boards: {
-    sources: (BoardFetches & { source: string; total_ms: number })[];
-  };
-  vitals: { page: string; metric: (typeof WEB_VITALS)[number]; count: number; median: number; p75: number }[];
-  model_weeks: {
-    week: string;
-    calls: number;
-    errors: number;
-    broken: number;
-    median_ms: number | null;
-    cache_share: number | null;
-    searches: number;
-    search_usage: Partial<RunUsage>;
-    scored: number;
-    average_score: number | null;
-    rated: number;
-    good: number;
-  }[];
-  prompt_versions: { step: string; prompt_version: string | null; model: string; calls: number; first: string; last: string }[];
-  score_versions: {
-    prompt_version: string | null;
-    model: string | null;
-    scored: number;
-    average_score: number;
-    rated: number;
-    good: number;
-    predicted_good: number;
-    predicted_good_correct: number;
-  }[];
-  evals: { eval: string; model: string | null; prompt_version: string | null; metrics: Record<string, unknown>; cost: number | null; created_at: string }[];
-  refreshes: {
-    id: string;
-    started_at: string;
-    finished_at: string | null;
-    stopped_at: string | null;
-    boards: number;
-    jobs: number;
-    new_jobs: number;
-    closed_jobs: number;
-    embedded_jobs: number;
-    deleted_jobs: number;
-    failures: number;
-  }[];
-  companies: { name: string; source: string; board: string; kind: CompanyKindRow | null; open_jobs: number; missed_checks: number }[];
-  labels: { fit_score: number | null; fit_label: FitLabelRow | null }[];
-};
-
 export const metadata: Metadata = { title: "Admin" };
 
 export default function AdminPage() {
@@ -146,7 +78,7 @@ export default function AdminPage() {
 
 async function AdminData() {
   const { repository } = await getAdminSource();
-  const stats = await repository.getAdminStats<AdminStats>();
+  const stats = await repository.getAdminStats();
   const key = { hint: stats.key_hint, fallback: Boolean(process.env.ANTHROPIC_API_KEY) };
   const now = new Date(stats.generated_at).getTime();
   const searches = stats.runs.filter((run) => run.kind === "search");
