@@ -47,9 +47,8 @@ const WARNING_CHIP =
 
 /**
  * One tracked job as a card with its score, facts, fit summary, status and actions. Thumbs up or down rates the fit,
- * and clicking the active one clears it. `onLeftTracker` runs when a status change or a rating takes the job off the
- * Tracker, saying where it went: to Jobs for a status past new or a good rating, which saves the job, and to Rated for
- * a bad rating.
+ * and clicking the active one clears it. `onLeftTracker` runs when a save takes the job off the Tracker, saying where
+ * it went: to Rated when it's still new, and to Jobs otherwise.
  */
 export function JobRow({
   job,
@@ -123,10 +122,8 @@ export function JobRow({
   function save(field: "status" | "notes" | "fitLabel", value: string) {
     const formData = new FormData();
     formData.set(field, value);
-    run(() => updateApplication(job.id, formData), "Could not save.", (result) => {
-      if (!result.ok) return;
-      if ((field === "status" && value !== "new") || (field === "fitLabel" && value === "good")) onLeftTracker?.("jobs");
-      if (field === "fitLabel" && value === "bad") onLeftTracker?.("rated");
+    run(() => updateApplication(job.id, formData), "Could not save.", ({ placement }) => {
+      if (placement && !placement.in_tracker) onLeftTracker?.(placement.status === "new" ? "rated" : "jobs");
     });
   }
 

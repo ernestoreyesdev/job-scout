@@ -397,7 +397,7 @@ def add_outside_job(body: OutsideJob, user: User, settings: Config, background: 
             select="id,status",
         )
     elif rows[0]["status"] in ("new", "saved"):
-        db.update("applications", {"id": f"eq.{rows[0]['id']}"}, {"status": "applied", "in_tracker": False})
+        db.update("applications", {"id": f"eq.{rows[0]['id']}"}, {"status": "applied"})
     application_id = rows[0]["id"]
     if body.applied_on:
         applied = db.select(
@@ -407,7 +407,7 @@ def add_outside_job(body: OutsideJob, user: User, settings: Config, background: 
         if applied:
             db.update("application_events", {"id": f"eq.{applied[0]['id']}"}, {"changed_at": body.applied_on.isoformat()})
     if body.status != "applied":
-        db.update("applications", {"id": f"eq.{application_id}"}, {"status": body.status, "in_tracker": False})
+        db.update("applications", {"id": f"eq.{application_id}"}, {"status": body.status})
     return {"application_id": application_id}
 
 

@@ -410,7 +410,7 @@ def test_an_outside_job_already_on_the_tracker_moves_to_its_status(monkeypatch: 
 
     assert not [insert for insert in db.inserts if insert[0] == "applications"]
     patches = [patch for table, _, patch in db.updates if table == "applications"]
-    assert patches == [{"status": "applied", "in_tracker": False}, {"status": "interviewing", "in_tracker": False}]
+    assert patches == [{"status": "applied"}, {"status": "interviewing"}]
 
 
 def test_a_rescore_saves_which_page_it_scores(monkeypatch: pytest.MonkeyPatch):
@@ -479,7 +479,7 @@ def test_an_outside_job_tracked_from_another_source_moves_instead_of_being_added
 
     assert result == {"application_id": "app-1"}
     assert not [insert for insert in db.inserts if insert[0] == "applications"]
-    assert ("applications", {"id": "eq.app-1"}, {"status": "applied", "in_tracker": False}) in db.updates
+    assert ("applications", {"id": "eq.app-1"}, {"status": "applied"}) in db.updates
 
 
 def test_a_workday_link_in_another_form_finds_its_job_on_the_board(monkeypatch: pytest.MonkeyPatch):

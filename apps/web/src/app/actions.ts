@@ -21,6 +21,7 @@ import {
   RESUME_TYPES,
   THEMES,
   WORKPLACE_TYPES,
+  type ApplicationRow,
   type ApplicationStatusRow,
   type FitLabelRow,
   type RunSummary,
@@ -144,8 +145,12 @@ export async function startSearch(formData: FormData): Promise<ActionResult> {
   });
 }
 
-export async function updateApplication(id: string, formData: FormData): Promise<ActionResult> {
-  return run(["/tracker", "/jobs"], async () => {
+export type ApplicationResult = ActionResult & { placement?: Pick<ApplicationRow, "in_tracker" | "status"> };
+
+/** Saves a job's status, notes or rating, returning whether it's still on the Tracker and its status. */
+export async function updateApplication(id: string, formData: FormData): Promise<ApplicationResult> {
+  let placement: ApplicationResult["placement"];
+  const result = await run(["/tracker", "/jobs"], async () => {
     const status = formData.get("status");
     const notes = formData.get("notes");
     const fitLabel = formData.get("fitLabel");
@@ -157,12 +162,13 @@ export async function updateApplication(id: string, formData: FormData): Promise
     }
 
     const { repository } = await getSignedInSource();
-    await repository.updateApplication(id, {
+    placement = await repository.updateApplication(id, {
       ...(status !== null && { status: status as ApplicationStatusRow }),
       ...(notes !== null && { notes: text(notes) || null }),
       ...(fitLabel !== null && { fit_label: (fitLabel || null) as FitLabelRow | null }),
     });
   });
+  return { ...result, placement };
 }
 
 /** Starts a new run with the same rule as a failed or stopped one, optionally looking the company up on the web. */

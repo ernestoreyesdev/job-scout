@@ -199,26 +199,11 @@ export class JobFinderRepository {
     });
   }
 
-  /**
-   * The Tracker holds only new, unrated jobs: moving a job past new or rating it takes it off, setting it back to new
-   * or clearing the rating of a new job returns it. Rating a new job good also saves it.
-   */
-  async updateApplication(id: string, patch: ApplicationPatch): Promise<void> {
-    const update = {
-      ...patch,
-      ...(patch.status !== undefined && { in_tracker: patch.status === "new" }),
-      ...(patch.fit_label && { in_tracker: false }),
-    };
-    const { error } = await this.client.from("applications").update(update).eq("id", id);
+  /** Saves a job's changes and returns where it ended up, after the database's Tracker rules moved it. */
+  async updateApplication(id: string, patch: ApplicationPatch): Promise<Pick<ApplicationRow, "in_tracker" | "status">> {
+    const { data, error } = await this.client.from("applications").update(patch).eq("id", id).select("in_tracker, status").single();
     if (error) throw error;
-    if (patch.fit_label === "good") {
-      const saved = await this.client.from("applications").update({ status: "saved" }).eq("id", id).eq("status", "new");
-      if (saved.error) throw saved.error;
-    }
-    if (patch.fit_label === null) {
-      const returned = await this.client.from("applications").update({ in_tracker: true }).eq("id", id).eq("status", "new");
-      if (returned.error) throw returned.error;
-    }
+    return data;
   }
 
   async listRuns(limit: number, kind?: string): Promise<RunSummary[]> {
