@@ -530,7 +530,7 @@ def test_a_run_without_an_anthropic_key_tells_the_user_and_alerts_the_admin_once
     main.run_rescore("run-1", main.RescoreRequest(scope="jobs"), fake_user(id="u", access_token="t"), fake_settings())
 
     final = db.updates[-1][2]
-    assert (final["status"], final["error"]) == ("failed", "Scoring isn't available right now. We've let the admin know. Try again later.")
+    assert (final["status"], final["error"]) == ("failed", "Scoring isn't available right now. The admin has been notified. Try again later.")
     [(subject, key)] = alerts
     assert subject == "No Anthropic key" and key == f"no-anthropic-key/{datetime.now(UTC).date().isoformat()}"
 

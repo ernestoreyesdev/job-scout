@@ -55,7 +55,7 @@ configure_logging()
 configure_sentry()
 
 RUN_TIME_LIMIT = timedelta(minutes=10)
-NO_KEY = "Scoring isn't available right now. We've let the admin know. Try again later."
+NO_KEY = "Scoring isn't available right now. The admin has been notified. Try again later."
 # Error codes the web app acts on, sent beside the message.
 JOB_LINK_UNREADABLE = "job_link_unreadable"
 

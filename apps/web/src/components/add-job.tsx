@@ -25,14 +25,15 @@ const WAYS: Record<Way, { title: string; icon: ReactNode }> = {
 /**
  * Adds a job applied to outside the app, picked from two cards. Manually: its link first, then, only when the app
  * can't read the link, the job's title, company and description. Via PDF: a job description file, with an optional
- * title, company and link. What was typed stays until the job is added.
+ * title, company and link. What was typed stays until the job is added, which closes the card and shows the result
+ * beside its title.
  */
 export function AddJob() {
   const { run, pending, error } = useAction();
   const [way, setWay] = useState<Way | null>(null);
   const [last, setLast] = useState<AddJobResult | null>(null);
   const [needsDetails, setNeedsDetails] = useState(false);
-  const [added, setAdded] = useState(0);
+  const [open, setOpen] = useState(false);
   const message = last?.ok ? (last.message ?? null) : null;
   const unreadLink = last?.ok === false && !!last.needsDetails;
 
@@ -48,7 +49,8 @@ export function AddJob() {
     run(() => addOutsideJob(new FormData(form)), "Could not add the job.", (result) => {
       setLast(result);
       if (result.ok) {
-        setAdded((count) => count + 1);
+        setOpen(false);
+        setWay(null);
         setNeedsDetails(false);
       } else if (result.needsDetails) {
         setNeedsDetails(true);
@@ -57,10 +59,15 @@ export function AddJob() {
   }
 
   return (
-    <details className="group mb-6 rounded-xl border bg-card px-4 py-3 text-sm shadow-xs">
+    <details
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+      className="group mb-6 rounded-xl border bg-card px-4 py-3 text-sm shadow-xs"
+    >
       <summary className="flex cursor-pointer list-none items-center gap-2 font-medium select-none">
         <Plus className="size-4 text-muted-foreground" />
         Add a job
+        {message && !open && <span className="font-normal text-muted-foreground">{message}</span>}
         <ChevronDown className="ml-auto size-4 text-muted-foreground transition-transform group-open:rotate-180" />
       </summary>
       {way === null ? (
@@ -73,7 +80,7 @@ export function AddJob() {
           </WayCard>
         </div>
       ) : (
-        <form key={`${way}-${added}`} onSubmit={submit} className="mt-3">
+        <form key={way} onSubmit={submit} className="mt-3">
           <div className="flex items-center gap-3">
             <Button type="button" variant="link" size="sm" className="px-0 text-muted-foreground" onClick={() => choose(null)}>
               <ArrowLeft />
@@ -117,7 +124,6 @@ export function AddJob() {
                 {pending ? "Adding…" : "Add to Jobs"}
               </Button>
               {error && last && !unreadLink && <span className="text-destructive">{error}</span>}
-              {message && <span className="text-muted-foreground">{message}</span>}
             </div>
           </Section>
         </form>

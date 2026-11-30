@@ -15,7 +15,7 @@ export default function LoginPage() {
         </div>
         <h1 className="mt-5 text-2xl font-semibold tracking-tight">Sign in to Job Scout</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          We&apos;ll email you a sign-in link, so there&apos;s no password to remember.
+          A sign-in link is sent to your email, so there&apos;s no password to remember.
         </p>
         <Suspense>
           <LoginForm />
