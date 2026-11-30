@@ -178,7 +178,6 @@ function ManualFields({ needsDetails, onChangeLink }: { needsDetails: boolean; o
             type="url"
             required
             readOnly={needsDetails}
-            placeholder="https://jobs.ashbyhq.com/ramp/…"
             className={needsDetails ? "text-muted-foreground" : undefined}
           />
           {needsDetails && (
@@ -199,13 +198,13 @@ function ManualFields({ needsDetails, onChangeLink }: { needsDetails: boolean; o
               <Label htmlFor="title" className={LABEL}>
                 Job title <span className="text-destructive">*</span>
               </Label>
-              <Input id="title" name="title" required placeholder="Senior Backend Engineer" />
+              <Input id="title" name="title" required />
             </div>
             <div className="space-y-1">
               <Label htmlFor="company" className={LABEL}>
                 Company <span className="text-destructive">*</span>
               </Label>
-              <Input id="company" name="company" required placeholder="Acme" />
+              <Input id="company" name="company" required />
             </div>
           </div>
           <div className="space-y-1">
