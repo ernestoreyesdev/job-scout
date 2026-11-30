@@ -1,3 +1,5 @@
+import base64
+import binascii
 import io
 import logging
 import uuid
@@ -12,6 +14,7 @@ from pydantic import BaseModel
 
 from app.agents.discovery.agent import name_companies
 from app.agents.gap_analysis.agent import GapAnalysisError, analyze_gaps
+from app.agents.job_pdf.agent import JobPdfError, read_job_heading
 from app.agents.lessons.agent import MIN_JOBS, LessonsError, relearn, signal_jobs
 from app.agents.orchestrator import (
     EDITED_FIELDS,
@@ -28,7 +31,15 @@ from app.agents.orchestrator import (
     run_search as orchestrate_search,
     with_edits,
 )
-from app.agents.schemas import AnthropicKeyRequest, CompanyImport, OutsideJob, RescoreRequest, RunError, SearchRule
+from app.agents.schemas import (
+    MAX_DESCRIPTION_LENGTH,
+    AnthropicKeyRequest,
+    CompanyImport,
+    OutsideJob,
+    RescoreRequest,
+    RunError,
+    SearchRule,
+)
 from app.auth import CurrentUser, admin_user, current_user
 from app.config import Settings, get_settings
 from app.crypto import decrypt, encrypt, key_hint
@@ -380,14 +391,17 @@ def add_outside_job(body: OutsideJob, user: User, settings: Config, background: 
     Adds a job the user applied to outside the app to their Jobs, dated the day
     they applied. Moves it to `body.status` when it's past applied, and a job
     the user already tracks, from this source or another, moves instead of
-    being added twice. When its link is on no known board, its company is
-    looked up by name afterwards.
+    being added twice. A PDF gives the job's description, and its title and
+    company when they're missing. When the job has no link on a known board,
+    its company is looked up by name afterwards.
     """
     db, service = user_db(settings, user.access_token), service_db(settings)
+    if body.pdf:
+        body = with_pdf_details(body, user, settings, service)
     posting_id, added = outside_posting(service, body)
     if added:
         label_linked_board(added, user, settings, service)
-    if body.company and board_from_url(body.url) is None:
+    if body.company and (body.url is None or board_from_url(body.url) is None):
         background.add_task(add_linked_company, body.company, user, settings)
     rows = db.select("applications", {"posting_id": f"eq.{posting_id}", "select": "id,status"}) or same_job(db, service, posting_id)
     if not rows:
@@ -414,13 +428,14 @@ def add_outside_job(body: OutsideJob, user: User, settings: Config, background: 
 def outside_posting(service: Rest, body: OutsideJob) -> tuple[str, CompanyBoard | None]:
     """
     The id of the saved job at `body.url`: one already saved, else the job read
-    from its board and saved, else a manual job from the title, company and description given.
+    from its board and saved, else a manual job from the title, company and description given,
+    with no link when `body.url` is None.
     A known board the link is on joins the directory with all its open jobs when it isn't there yet;
     that board comes back second.
     """
-    link = body.url.split("#")[0].split("?")[0].rstrip("/")
-    saved = service.select("postings", {"url": f"eq.{link}", "select": "id", "limit": "1"})
-    board = board_from_url(link)
+    link = body.url.split("#")[0].split("?")[0].rstrip("/") if body.url else None
+    saved = service.select("postings", {"url": f"eq.{link}", "select": "id", "limit": "1"}) if link else []
+    board = board_from_url(link) if link else None
     added: CompanyBoard | None = None
     listed: list[Posting] = []
     if board:
@@ -438,7 +453,7 @@ def outside_posting(service: Rest, body: OutsideJob) -> tuple[str, CompanyBoard 
             added = CompanyBoard(source=source, board=slug, name=name, postings=listed)
     if saved:
         return saved[0]["id"], added
-    match = job_at_link(board[0], listed, link) if board else None
+    match = job_at_link(board[0], listed, link) if board and link else None
     if match:
         [row] = service.insert("postings", match.row(), on_conflict="source,external_id", select="id")
         return row["id"], added
@@ -603,3 +618,36 @@ class CodedError(HTTPException):
 async def coded_error(request: Request, error: CodedError) -> JSONResponse:
     """Sends a coded error's message as `detail` and its code as `code`."""
     return JSONResponse({"detail": error.detail, "code": error.code}, status_code=error.status_code)
+
+
+def with_pdf_details(body: OutsideJob, user: CurrentUser, settings: Settings, service: Rest) -> OutsideJob:
+    """
+    `body` with its PDF's text as the description and a missing title or
+    company read from it by Claude; a 400 for a file that isn't a readable PDF
+    and a 422 when the PDF has no text or names neither.
+    """
+    import anthropic
+    from pypdf.errors import PyPdfError
+
+    try:
+        text = extract_pdf_text(base64.b64decode(body.pdf or "", validate=True))
+    except (binascii.Error, PyPdfError):
+        raise HTTPException(400, "This file isn't a readable PDF.") from None
+    if not text:
+        raise HTTPException(422, "No text found in this PDF. Scanned PDFs aren't supported.")
+    title, company = body.title, body.company
+    if not (title and company):
+        api_key = anthropic_key(service, user.id, settings)
+        if not api_key:
+            raise HTTPException(400, missing_key(settings))
+        calls = CallLog()
+        try:
+            heading = read_job_heading(RecordingClient(make_client(api_key), calls), settings.analysis_model, text)
+        except (JobPdfError, anthropic.APIError) as error:
+            raise HTTPException(502, f"Couldn't read this PDF: {error}") from None
+        finally:
+            calls.save(service)
+        title, company = title or heading.title, company or heading.company
+    if not (title and company):
+        raise HTTPException(422, "Couldn't find the job's title and company in this PDF. Enter them to add it.")
+    return body.model_copy(update={"title": title, "company": company, "description": text[:MAX_DESCRIPTION_LENGTH]})

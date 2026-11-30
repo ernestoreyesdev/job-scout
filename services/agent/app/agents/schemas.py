@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, Field, computed_field, field_validator
+from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
 
 from app.constants import POSSIBLE_FIT_SCORE, STRONG_FIT_SCORE, TOKEN_PRICES, WEB_SEARCH_PRICE
 from app.sources.base import WorkplaceType
@@ -19,6 +19,8 @@ MAX_URL_LENGTH = 2000
 MAX_TITLE_LENGTH = 300
 MAX_COMPANY_LENGTH = 200
 MAX_DESCRIPTION_LENGTH = 50_000
+# Base64 length of the largest job PDF the web app sends, 1 MB.
+MAX_JOB_PDF_LENGTH = 1_400_000
 MAX_LESSON_LENGTH = 200
 
 
@@ -201,17 +203,25 @@ class RunError(Exception):
 
 class OutsideJob(BaseModel):
     """
-    A job the user applied to outside the app: its link, the status it has
-    reached and when they applied. The title, company and description are used
-    when the app can't read the link.
+    A job the user applied to outside the app: its link or a PDF of its
+    description (base64), the status it has reached and when they applied. The
+    title, company and description are used when the app can't read the link;
+    with a PDF, a missing title or company is read from it.
     """
 
-    url: str = Field(min_length=8, max_length=MAX_URL_LENGTH, pattern=r"^https?://")
+    url: str | None = Field(default=None, min_length=8, max_length=MAX_URL_LENGTH, pattern=r"^https?://")
+    pdf: str | None = Field(default=None, max_length=MAX_JOB_PDF_LENGTH)
     status: Literal["applied", "interviewing", "offer", "rejected"] = "applied"
     applied_on: date | None = None
     title: str | None = Field(default=None, max_length=MAX_TITLE_LENGTH)
     company: str | None = Field(default=None, max_length=MAX_COMPANY_LENGTH)
     description: str | None = Field(default=None, max_length=MAX_DESCRIPTION_LENGTH)
+
+    @model_validator(mode="after")
+    def link_or_pdf(self) -> "OutsideJob":
+        if not self.url and not self.pdf:
+            raise ValueError("Give the job's link or a PDF of its description.")
+        return self
 
 
 RescoreScope = Literal["tracker", "jobs"]
@@ -232,3 +242,8 @@ class LearnedLesson(BaseModel):
 class LessonUpdate(BaseModel):
     lessons: list[LearnedLesson] = Field(description="Every preference the jobs support, current ones included.")
     contradicted: list[int] = Field(description="Numbers of current lessons the jobs now go against.")
+
+
+class JobHeading(BaseModel):
+    title: str | None = Field(description="The job's title as the text states it, e.g. 'Senior Backend Engineer'; null when not stated.")
+    company: str | None = Field(description="The hiring company's name as the text states it; null when not stated.")

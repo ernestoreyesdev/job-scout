@@ -54,7 +54,7 @@ class Posting(BaseModel):
     title: str
     company: str
     location: str | None
-    url: str
+    url: str | None
     description: str
     posted_at: datetime | None
     workplace_type: WorkplaceType | None = None
@@ -211,7 +211,7 @@ class JobSource(ABC):
         """
         pieces = set(link.split("/"))
         return (
-            posting.url.split("?")[0].rstrip("/") == link
+            (posting.url or "").split("?")[0].rstrip("/") == link
             or posting.external_id in pieces
             or posting.external_id.rsplit("/", 1)[-1] in pieces
         )

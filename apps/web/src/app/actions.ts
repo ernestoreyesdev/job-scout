@@ -14,6 +14,7 @@ import {
   MAX_IMPORT_ENTRY_LENGTH,
   MAX_LESSON_LENGTH,
   MAX_JOBS_PER_SEARCH,
+  MAX_JOB_PDF_MB,
   MAX_RESUME_MB,
   MIN_SCORES,
   OUTSIDE_STATUSES,
@@ -40,6 +41,7 @@ export interface ActionResult {
 }
 
 const MAX_RESUME_BYTES = MAX_RESUME_MB * BYTES_PER_MB;
+const MAX_JOB_PDF_BYTES = MAX_JOB_PDF_MB * BYTES_PER_MB;
 const RESUME_FILE = new RegExp(`\\.(${Object.keys(RESUME_TYPES).join("|")})$`, "i");
 
 /** Runs an action, turning thrown validation, database or agent errors into a result. */
@@ -280,19 +282,25 @@ export type AddJobResult = ActionResult & { message?: string; needsDetails?: boo
 
 /**
  * Adds a job the user applied to outside the app to Jobs, then starts scoring it against the primary resume. The
- * job stays added when scoring can't start, such as while a search runs. `needsDetails` says the agent couldn't read
- * the link and needs the job's title, company and description.
+ * job comes from its link or a PDF of its description, whose title and company the agent reads when they're left
+ * empty. It stays added when scoring can't start, such as while a search runs. `needsDetails` says the agent couldn't
+ * read the link and needs the job's title, company and description.
  */
 export async function addOutsideJob(formData: FormData): Promise<AddJobResult> {
   let message = "Added to Jobs. Scoring started.";
   let needsDetails = false;
   const result = await run("/jobs", async () => {
     const url = text(formData.get("url"));
-    if (!/^https?:\/\/\S+$/.test(url)) throw new Error("Enter the job's link, starting with https://.");
+    const pdf = formData.get("pdf");
+    const hasPdf = pdf instanceof File && pdf.size > 0;
+    if (hasPdf && !/\.pdf$/i.test(pdf.name)) throw new Error("Choose a PDF file.");
+    if (hasPdf && pdf.size > MAX_JOB_PDF_BYTES) throw new Error(`Job PDFs must be under ${MAX_JOB_PDF_MB} MB.`);
+    if ((url || !hasPdf) && !/^https?:\/\/\S+$/.test(url)) throw new Error("Enter the job's link, starting with https://.");
     const status = text(formData.get("status")) || "applied";
     if (!OUTSIDE_STATUSES.includes(status as (typeof OUTSIDE_STATUSES)[number])) throw new Error("Pick a status.");
     const body = {
-      url,
+      url: url || null,
+      pdf: hasPdf ? Buffer.from(await pdf.arrayBuffer()).toString("base64") : null,
       status,
       applied_on: text(formData.get("applied_on")) || null,
       title: text(formData.get("title")) || null,

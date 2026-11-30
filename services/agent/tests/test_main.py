@@ -1,3 +1,4 @@
+import base64
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any, cast
@@ -5,10 +6,11 @@ from typing import Any, cast
 import httpx
 import pytest
 from fastapi import BackgroundTasks, HTTPException
+from pydantic import ValidationError
 
 from app import main
 from app.agents.orchestrator import ImportResult, SearchResult
-from app.agents.schemas import GapAnalysis, GapItem, SearchRule
+from app.agents.schemas import GapAnalysis, GapItem, JobHeading, SearchRule
 from app.auth import CurrentUser
 from app.db import Rest, check
 from app.runs import RUN_FAILED
@@ -331,7 +333,7 @@ def add_outside(monkeypatch: pytest.MonkeyPatch, db: OutsideRest, **job: Any) ->
     monkeypatch.setattr(main, "user_db", lambda settings, token: db)
     monkeypatch.setattr(main, "service_db", lambda settings: db)
     return main.add_outside_job(
-        main.OutsideJob(**job), fake_user(id="user-1", access_token="t"), fake_settings(), BackgroundTasks()
+        main.OutsideJob(**job), fake_user(id="user-1", access_token="t"), fake_settings(analysis_model="m"), BackgroundTasks()
     )
 
 
@@ -531,3 +533,77 @@ def test_a_run_without_an_anthropic_key_tells_the_user_and_alerts_the_admin_once
     assert (final["status"], final["error"]) == ("failed", "Scoring isn't available right now. We've let the admin know. Try again later.")
     [(subject, key)] = alerts
     assert subject == "No Anthropic key" and key == f"no-anthropic-key/{datetime.now(UTC).date().isoformat()}"
+
+
+PDF = base64.b64encode(b"%PDF-1.7 a job description").decode()
+
+
+def read_pdf_as(monkeypatch: pytest.MonkeyPatch, text: str, heading: JobHeading | None = None) -> list[str]:
+    """Reads any PDF as `text` and has Claude return `heading`; returns the texts Claude was asked about."""
+    asked: list[str] = []
+
+    def read(client: Any, model: str, pdf_text: str) -> JobHeading:
+        asked.append(pdf_text)
+        return heading or JobHeading(title=None, company=None)
+
+    monkeypatch.setattr(main, "extract_pdf_text", lambda data: text)
+    monkeypatch.setattr(main, "read_job_heading", read)
+    monkeypatch.setattr(main, "anthropic_key", lambda service, user_id, settings: "key")
+    monkeypatch.setattr(main, "make_client", lambda key: None)
+    return asked
+
+
+def test_a_pdf_job_with_its_title_and_company_is_saved_without_a_link_or_a_claude_call(monkeypatch: pytest.MonkeyPatch):
+    db = OutsideRest()
+    asked = read_pdf_as(monkeypatch, "Senior Engineer at Acme. Builds payments.")
+
+    add_outside(monkeypatch, db, pdf=PDF, title="Senior Engineer", company="Acme")
+
+    [saved] = db.tables["postings"]
+    assert (saved["source"], saved["title"], saved["company"], saved["url"], saved["description"]) == (
+        "manual",
+        "Senior Engineer",
+        "Acme",
+        None,
+        "Senior Engineer at Acme. Builds payments.",
+    )
+    assert asked == []
+
+
+def test_a_pdf_jobs_missing_title_and_company_are_read_from_it(monkeypatch: pytest.MonkeyPatch):
+    db = OutsideRest()
+    asked = read_pdf_as(monkeypatch, "Staff Engineer, Ramp. Builds payments.", JobHeading(title="Staff Engineer", company="Ramp"))
+
+    add_outside(monkeypatch, db, pdf=PDF, company="Ramp, Inc.")
+
+    [saved] = db.tables["postings"]
+    assert (saved["title"], saved["company"]) == ("Staff Engineer", "Ramp, Inc.")
+    assert asked == ["Staff Engineer, Ramp. Builds payments."]
+
+
+def test_a_pdf_that_names_no_company_asks_for_it(monkeypatch: pytest.MonkeyPatch):
+    read_pdf_as(monkeypatch, "Staff Engineer. Builds payments.", JobHeading(title="Staff Engineer", company=None))
+
+    with pytest.raises(HTTPException) as refused:
+        add_outside(monkeypatch, OutsideRest(), pdf=PDF)
+
+    assert (refused.value.status_code, refused.value.detail) == (
+        422,
+        "Couldn't find the job's title and company in this PDF. Enter them to add it.",
+    )
+
+
+def test_a_scanned_pdf_or_a_file_that_isnt_a_pdf_is_refused(monkeypatch: pytest.MonkeyPatch):
+    with pytest.raises(HTTPException) as unreadable:
+        add_outside(monkeypatch, OutsideRest(), pdf=base64.b64encode(b"not a pdf").decode(), title="Engineer", company="Acme")
+    read_pdf_as(monkeypatch, "")
+    with pytest.raises(HTTPException) as scanned:
+        add_outside(monkeypatch, OutsideRest(), pdf=PDF, title="Engineer", company="Acme")
+
+    assert (unreadable.value.status_code, unreadable.value.detail) == (400, "This file isn't a readable PDF.")
+    assert (scanned.value.status_code, scanned.value.detail) == (422, "No text found in this PDF. Scanned PDFs aren't supported.")
+
+
+def test_an_outside_job_needs_a_link_or_a_pdf():
+    with pytest.raises(ValidationError, match="link or a PDF"):
+        main.OutsideJob(title="Engineer", company="Acme", description="Builds things.")

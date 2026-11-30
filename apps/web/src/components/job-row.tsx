@@ -144,15 +144,19 @@ export function JobRow({
     >
       <ScoreBadge score={job.fit_score} />
       <div className="min-w-0 flex-1 basis-56">
-        <a
-          href={job.posting.url}
-          target="_blank"
-          rel="noreferrer"
-          className="group/link inline-flex items-baseline gap-1.5 font-medium hover:underline"
-        >
-          {tidyCase(job.posting.title)}
-          <ExternalLink className="size-3.5 shrink-0 self-center text-muted-foreground group-hover/link:text-foreground" />
-        </a>
+        {job.posting.url ? (
+          <a
+            href={job.posting.url}
+            target="_blank"
+            rel="noreferrer"
+            className="group/link inline-flex items-baseline gap-1.5 font-medium hover:underline"
+          >
+            {tidyCase(job.posting.title)}
+            <ExternalLink className="size-3.5 shrink-0 self-center text-muted-foreground group-hover/link:text-foreground" />
+          </a>
+        ) : (
+          <p className="font-medium">{tidyCase(job.posting.title)}</p>
+        )}
         <p className="text-sm text-muted-foreground">
           {[tidyCase(job.posting.company), job.posting.location && shortLocation(tidyCase(job.posting.location)), posted]
             .filter(Boolean)

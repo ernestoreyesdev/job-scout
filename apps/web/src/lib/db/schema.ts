@@ -100,6 +100,9 @@ export const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Largest resume upload, and the file types a resume can be with their media types. */
 export const MAX_RESUME_MB = 1;
+
+/** Largest job description PDF a job can be added from. */
+export const MAX_JOB_PDF_MB = 1;
 export const RESUME_TYPES = {
   pdf: "application/pdf",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -139,7 +142,7 @@ export type PostingRow = {
   title: string;
   company: string;
   location: string | null;
-  url: string;
+  url: string | null;
   description: string;
   description_hash: string | null;
   posted_at: string | null;

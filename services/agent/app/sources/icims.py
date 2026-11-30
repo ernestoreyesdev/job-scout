@@ -89,6 +89,8 @@ class ICIMSSource(JobSource):
         return postings
 
     def describe(self, posting: Posting) -> str:
+        if posting.url is None:
+            return posting.description
         page = self._get_text(posting.board, posting.url, {"in_iframe": "1"})
         return job_posting_description(page)
 
