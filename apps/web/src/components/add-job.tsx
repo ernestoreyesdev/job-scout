@@ -4,6 +4,7 @@ import { ArrowLeft, ChevronDown, CircleAlert, FileText, PenLine, Plus } from "lu
 import { useState, type FormEvent, type ReactNode } from "react";
 
 import { addOutsideJob, type AddJobResult } from "@/app/actions";
+import { FileDrop } from "@/components/file-drop";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,6 +17,11 @@ const LABEL = "font-normal text-muted-foreground";
 
 type Way = "manual" | "pdf";
 
+const WAYS: Record<Way, { title: string; icon: ReactNode }> = {
+  manual: { title: "Manually add job", icon: <PenLine className="size-4" /> },
+  pdf: { title: "Import job via PDF", icon: <FileText className="size-4" /> },
+};
+
 /**
  * Adds a job applied to outside the app, picked from two cards. Manually: its link first, then, only when the app
  * can't read the link, the job's title, company and description. Via PDF: a job description file, with an optional
@@ -26,6 +32,7 @@ export function AddJob() {
   const [way, setWay] = useState<Way | null>(null);
   const [last, setLast] = useState<AddJobResult | null>(null);
   const [needsDetails, setNeedsDetails] = useState(false);
+  const [added, setAdded] = useState(0);
   const message = last?.ok ? (last.message ?? null) : null;
   const unreadLink = last?.ok === false && !!last.needsDetails;
 
@@ -41,7 +48,7 @@ export function AddJob() {
     run(() => addOutsideJob(new FormData(form)), "Could not add the job.", (result) => {
       setLast(result);
       if (result.ok) {
-        form.reset();
+        setAdded((count) => count + 1);
         setNeedsDetails(false);
       } else if (result.needsDetails) {
         setNeedsDetails(true);
@@ -58,81 +65,106 @@ export function AddJob() {
       </summary>
       {way === null ? (
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <WayCard icon={<PenLine className="size-5" />} title="Manually add job" onClick={() => choose("manual")}>
-            Paste the job&apos;s link, or enter its details when we can&apos;t read it.
+          <WayCard way="manual" onClick={() => choose("manual")}>
+            Paste the job&apos;s link, or enter its details when it can&apos;t be read.
           </WayCard>
-          <WayCard icon={<FileText className="size-5" />} title="Import job via PDF" onClick={() => choose("pdf")}>
+          <WayCard way="pdf" onClick={() => choose("pdf")}>
             Upload a job description, such as one a recruiter sent you.
           </WayCard>
         </div>
       ) : (
-        <form key={way} onSubmit={submit} className="mt-3 space-y-4">
-          <Button type="button" variant="link" size="sm" className="px-0 text-muted-foreground" onClick={() => choose(null)}>
-            <ArrowLeft />
-            Back
-          </Button>
+        <form key={`${way}-${added}`} onSubmit={submit} className="mt-3">
+          <div className="flex items-center gap-3">
+            <Button type="button" variant="link" size="sm" className="px-0 text-muted-foreground" onClick={() => choose(null)}>
+              <ArrowLeft />
+              Back
+            </Button>
+            <span className="h-4 border-l" />
+            <span className="inline-flex items-center gap-2 font-medium">
+              <span className="text-muted-foreground">{WAYS[way].icon}</span>
+              {WAYS[way].title}
+            </span>
+          </div>
           {way === "manual" ? (
             <ManualFields needsDetails={needsDetails} onChangeLink={() => setNeedsDetails(false)} />
           ) : (
             <PdfFields />
           )}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1">
-              <Label htmlFor="status" className={LABEL}>
-                Status
-              </Label>
-              <select id="status" name="status" defaultValue="applied" className={FIELD}>
-                {OUTSIDE_STATUSES.map((status) => (
-                  <option key={status} value={status}>
-                    {STATUS_LABELS[status]}
-                  </option>
-                ))}
-              </select>
+          <Section title="Application">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label htmlFor="status" className={LABEL}>
+                  Status
+                </Label>
+                <select id="status" name="status" defaultValue="applied" className={FIELD}>
+                  {OUTSIDE_STATUSES.map((status) => (
+                    <option key={status} value={status}>
+                      {STATUS_LABELS[status]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="applied_on" className={LABEL}>
+                  Date applied, or leave empty for today
+                </Label>
+                <Input id="applied_on" name="applied_on" type="date" />
+              </div>
             </div>
-            <div className="space-y-1">
-              <Label htmlFor="applied_on" className={LABEL}>
-                Date applied, or leave empty for today
-              </Label>
-              <Input id="applied_on" name="applied_on" type="date" />
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <Button type="submit" size="sm" disabled={pending}>
+                <Plus />
+                {pending ? "Adding…" : "Add to Jobs"}
+              </Button>
+              {error && last && !unreadLink && <span className="text-destructive">{error}</span>}
+              {message && <span className="text-muted-foreground">{message}</span>}
             </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <Button type="submit" size="sm" disabled={pending}>
-              <Plus />
-              {pending ? "Adding…" : "Add to Jobs"}
-            </Button>
-            {error && last && !unreadLink && <span className="text-destructive">{error}</span>}
-            {message && <span className="text-muted-foreground">{message}</span>}
-          </div>
+          </Section>
         </form>
       )}
     </details>
   );
 }
 
-function WayCard({ icon, title, onClick, children }: { icon: ReactNode; title: string; onClick: () => void; children: ReactNode }) {
+function WayCard({ way, onClick, children }: { way: Way; onClick: () => void; children: ReactNode }) {
   return (
     <button
       type="button"
       onClick={onClick}
       className="flex items-start gap-3 rounded-lg border p-4 text-left transition-colors hover:border-foreground/30 hover:bg-muted/50"
     >
-      <span className="mt-0.5 text-muted-foreground">{icon}</span>
+      <span className="mt-0.5 text-muted-foreground">{WAYS[way].icon}</span>
       <span className="space-y-1">
-        <span className="block font-medium">{title}</span>
+        <span className="block font-medium">{WAYS[way].title}</span>
         <span className="block text-muted-foreground">{children}</span>
       </span>
     </button>
   );
 }
 
+/** A titled part of the form, set off from the one above by a divider. */
+function Section({ title, note, children }: { title: ReactNode; note?: string; children: ReactNode }) {
+  return (
+    <section className="mt-4 space-y-3 border-t pt-4">
+      <div className="space-y-0.5">
+        <h3 className="font-medium">{title}</h3>
+        {note && <p className="text-xs text-muted-foreground">{note}</p>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
 function ManualFields({ needsDetails, onChangeLink }: { needsDetails: boolean; onChangeLink: () => void }) {
   return (
     <>
-      <div className="space-y-1">
-        <Label htmlFor="url" className={LABEL}>
-          Job link <span className="text-destructive">*</span>
-        </Label>
+      <Section
+        title={
+          <Label htmlFor="url" className="font-medium">
+            Job link <span className="text-destructive">*</span>
+          </Label>
+        }
+      >
         <div className="flex items-center gap-3">
           <Input
             id="url"
@@ -149,12 +181,12 @@ function ManualFields({ needsDetails, onChangeLink }: { needsDetails: boolean; o
             </Button>
           )}
         </div>
-      </div>
+      </Section>
       {needsDetails && (
-        <div className="space-y-3">
+        <Section title="Job details">
           <p className="flex items-start gap-2 rounded-md bg-amber-100 px-3 py-2 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
             <CircleAlert className="mt-0.5 size-4 shrink-0" />
-            We couldn&apos;t read this link. Enter the job&apos;s details and we&apos;ll save them with the link.
+            This link can&apos;t be read. Enter the job&apos;s details to save them with the link.
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1">
@@ -182,44 +214,56 @@ function ManualFields({ needsDetails, onChangeLink }: { needsDetails: boolean; o
               placeholder="Paste the full description. Your fit score comes from it."
             />
           </div>
-        </div>
+        </Section>
       )}
     </>
   );
 }
 
 function PdfFields() {
+  const [fileName, setFileName] = useState<string | null>(null);
+
   return (
     <>
-      <div className="space-y-1">
-        <Label htmlFor="pdf" className={LABEL}>
-          Job description PDF, up to {MAX_JOB_PDF_MB} MB <span className="text-destructive">*</span>
-        </Label>
-        <Input id="pdf" name="pdf" type="file" accept="application/pdf,.pdf" required className="h-9 py-1.5" />
-        <p className="text-xs text-muted-foreground">
-          We read the description from it, and the title and company too when you leave them empty.
-        </p>
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="space-y-1">
-          <Label htmlFor="title" className={LABEL}>
-            Job title
-          </Label>
-          <Input id="title" name="title" placeholder="Senior Backend Engineer" />
+      <Section
+        title={
+          <>
+            Job description PDF <span className="text-destructive">*</span>
+          </>
+        }
+      >
+        <FileDrop
+          name="pdf"
+          accept="application/pdf,.pdf"
+          prompt="Drop a PDF here, or choose a file"
+          hint={`PDF, up to ${MAX_JOB_PDF_MB} MB`}
+          fileName={fileName}
+          onFileName={setFileName}
+          className="gap-1 rounded-lg py-6"
+        />
+      </Section>
+      <Section title="Details (optional)" note="Title and company are read from the PDF when left empty.">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1">
+            <Label htmlFor="title" className={LABEL}>
+              Job title
+            </Label>
+            <Input id="title" name="title" />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="company" className={LABEL}>
+              Company
+            </Label>
+            <Input id="company" name="company" />
+          </div>
         </div>
         <div className="space-y-1">
-          <Label htmlFor="company" className={LABEL}>
-            Company
+          <Label htmlFor="url" className={LABEL}>
+            Job link
           </Label>
-          <Input id="company" name="company" placeholder="Acme" />
+          <Input id="url" name="url" type="url" />
         </div>
-      </div>
-      <div className="space-y-1">
-        <Label htmlFor="url" className={LABEL}>
-          Job link
-        </Label>
-        <Input id="url" name="url" type="url" placeholder="https://…" />
-      </div>
+      </Section>
     </>
   );
 }
