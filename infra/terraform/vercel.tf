@@ -17,6 +17,8 @@ locals {
     nonsensitive(var.resend_api_key == null) ? {} : { RESEND_API_KEY = { value = var.resend_api_key, sensitive = true, target = local.production } },
     var.sentry_dsn_agent == null ? {} : { SENTRY_DSN = { value = var.sentry_dsn_agent, sensitive = false, target = local.production } },
     var.sentry_dsn_web == null ? {} : { NEXT_PUBLIC_SENTRY_DSN = { value = var.sentry_dsn_web, sensitive = false, target = local.production } },
+    nonsensitive(var.cron_secret == null) ? {} : { CRON_SECRET = { value = var.cron_secret, sensitive = true, target = local.production } },
+    nonsensitive(var.github_dispatch_token == null) ? {} : { GITHUB_DISPATCH_TOKEN = { value = var.github_dispatch_token, sensitive = true, target = local.production } },
   )
 }
 

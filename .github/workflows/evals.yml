@@ -1,10 +1,8 @@
 name: Evals
 
-# Measures scoring quality and resistance to planted instructions every week, and on demand from the Actions tab,
-# saving results for the admin page.
+# Measures scoring quality and resistance to planted instructions every week (started by Vercel Cron), and on demand
+# from the Actions tab, saving results for the admin page.
 on:
-  schedule:
-    - cron: "43 12 * * 1"
   workflow_dispatch:
 
 jobs:

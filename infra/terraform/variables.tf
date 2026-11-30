@@ -68,3 +68,15 @@ variable "healthcheck_evals_url" {
   sensitive = true
   default   = null
 }
+
+variable "cron_secret" {
+  type      = string
+  sensitive = true
+  default   = null
+}
+
+variable "github_dispatch_token" {
+  type      = string
+  sensitive = true
+  default   = null
+}

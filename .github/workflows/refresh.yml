@@ -1,10 +1,8 @@
 name: Board refresh
 
 # Fetches every directory board, saves its jobs and embeds the new ones, then runs the searches users marked to run
-# daily, every day and on demand from the Actions tab.
+# daily, every day (started by Vercel Cron) and on demand from the Actions tab.
 on:
-  schedule:
-    - cron: "17 10 * * *"
   workflow_dispatch:
 
 concurrency:

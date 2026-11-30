@@ -11,5 +11,9 @@
       "entrypoint": "app.main:app"
     }
   },
-  "rewrites": [{ "source": "/(.*)", "destination": { "service": "web" } }]
+  "rewrites": [{ "source": "/(.*)", "destination": { "service": "web" } }],
+  "crons": [
+    { "path": "/api/workflows/refresh", "schedule": "17 10 * * *" },
+    { "path": "/api/workflows/evals", "schedule": "43 12 * * 1" }
+  ]
 }
