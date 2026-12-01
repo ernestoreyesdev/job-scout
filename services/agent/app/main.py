@@ -7,7 +7,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from typing import Annotated, Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -61,6 +61,8 @@ NO_KEY = "Scoring isn't available right now. The admin has been notified. Try ag
 JOB_LINK_UNREADABLE = "job_link_unreadable"
 JOB_ALREADY_ADDED = "job_already_added"
 JOB_POSSIBLE_DUPLICATE = "job_possible_duplicate"
+# Link query parameters that only say where a click came from, besides any starting with utm_.
+TRACKING_PARAMETERS = {"gclid", "fbclid"}
 
 
 app = FastAPI(title="job-finder agent")
@@ -395,14 +397,38 @@ def add_outside_job(body: OutsideJob, user: User, settings: Config, background: 
     they applied. Moves it to `body.status` when it's past applied, and a job
     still on the Tracker, from this source or another, moves instead of being
     added twice. A 409 with the job's `application_id` when it's already on
-    Jobs, or may be by company and title unless `body.add_anyway`. A PDF gives the job's description, and its title and
+    Jobs, or may be by company and title unless `body.add_anyway`. A job the user
+    added by hand at the same link only may be, since one careers page can list
+    several jobs; adding anyway saves a new job from the details given. A PDF gives the job's description, and its title and
     company when they're missing. When the job has no link on a known board,
     its company is looked up by name afterwards.
     """
     db, service = user_db(settings, user.access_token), service_db(settings)
+    link = job_link(body.url) if body.url else None
+    by_hand = (
+        db.select(
+            "applications",
+            {
+                "select": "id,status,posting:postings!inner(id)",
+                "posting.url": f"eq.{link}",
+                "posting.source": "eq.manual",
+                "status": "neq.new",
+                "limit": "1",
+            },
+        )
+        if link
+        else []
+    )
+    if by_hand and not body.add_anyway:
+        raise CodedError(
+            409,
+            "This job may be a duplicate from the one below. Confirm first before adding.",
+            JOB_POSSIBLE_DUPLICATE,
+            application_id=by_hand[0]["id"],
+        )
     if body.pdf:
         body = with_pdf_details(body, user, settings, service)
-    posting_id, added = outside_posting(service, body)
+    posting_id, added = outside_posting(service, body, link, new_by_hand=bool(by_hand))
     if added:
         label_linked_board(added, user, settings, service)
     if body.company and (body.url is None or board_from_url(body.url) is None):
@@ -439,16 +465,16 @@ def add_outside_job(body: OutsideJob, user: User, settings: Config, background: 
     return {"application_id": application_id}
 
 
-def outside_posting(service: Rest, body: OutsideJob) -> tuple[str, CompanyBoard | None]:
+def outside_posting(service: Rest, body: OutsideJob, link: str | None, new_by_hand: bool) -> tuple[str, CompanyBoard | None]:
     """
-    The id of the saved job at `body.url`: one already saved, else the job read
+    The id of the saved job at `link`: one already saved, else the job read
     from its board and saved, else a manual job from the title, company and description given,
-    with no link when `body.url` is None.
+    with no link when `link` is None. With `new_by_hand`, jobs saved by hand at the link are passed over.
     A known board the link is on joins the directory with all its open jobs when it isn't there yet;
     that board comes back second.
     """
-    link = body.url.split("#")[0].split("?")[0].rstrip("/") if body.url else None
-    saved = service.select("postings", {"url": f"eq.{link}", "select": "id", "limit": "1"}) if link else []
+    filters = {"url": f"eq.{link}", "select": "id", "limit": "1", **({"source": "neq.manual"} if new_by_hand else {})}
+    saved = service.select("postings", filters) if link else []
     board = board_from_url(link) if link else None
     added: CompanyBoard | None = None
     listed: list[Posting] = []
@@ -675,3 +701,20 @@ def with_pdf_details(body: OutsideJob, user: CurrentUser, settings: Settings, se
 def other_job_on_same_site(link: str | None, other: str | None) -> bool:
     """Whether two links differ but are on the same site, so they point at two jobs."""
     return bool(link and other and link != other and urlparse(link).netloc == urlparse(other).netloc)
+
+
+def job_link(url: str) -> str:
+    """
+    A job page link as it's saved: without its fragment, and on a known board without its query. Elsewhere the query
+    can name the job, so only tracking parameters are dropped.
+    """
+    page = url.split("#")[0]
+    bare = page.split("?")[0].rstrip("/")
+    if board_from_url(bare):
+        return bare
+    kept = [(key, value) for key, value in parse_qsl(urlparse(page).query, keep_blank_values=True) if not tracking(key)]
+    return f"{bare}?{urlencode(kept)}" if kept else bare
+
+
+def tracking(parameter: str) -> bool:
+    return parameter.lower().startswith("utm_") or parameter.lower() in TRACKING_PARAMETERS

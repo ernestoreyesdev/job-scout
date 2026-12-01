@@ -306,19 +306,18 @@ def test_an_unexpected_failure_shows_a_plain_message_and_keeps_the_error_for_the
 
 
 class OutsideRest(FakeRest):
-    """Tables as lists of rows; select matches eq filters, insert assigns ids."""
+    """Tables as lists of rows; select matches eq and neq filters, on the embedded posting too, and insert assigns ids."""
 
     def __init__(self, **tables: list[dict[str, Any]]):
         super().__init__()
         self.tables = {"postings": [], "companies": [], "applications": [], "application_events": [], **tables}
 
     def select(self, table: str, params: dict[str, str]) -> list[dict[str, Any]]:
-        filters = {key: value.removeprefix("eq.") for key, value in params.items() if value.startswith("eq.")}
-        rows = [row for row in self.tables[table] if all(str(row.get(key)) == value for key, value in filters.items())]
+        rows = self.tables[table]
         if "posting:postings" in params.get("select", ""):
             postings = {posting["id"]: posting for posting in self.tables["postings"]}
             rows = [{**row, "posting": postings[row["posting_id"]]} for row in rows]
-        return rows
+        return [row for row in rows if all(matches(row, key, value) for key, value in params.items())]
 
     def insert(self, table: str, rows: Any, on_conflict: str | None = None, select: str | None = None) -> list[dict[str, Any]]:
         row = {"id": f"{table}-{len(self.tables[table]) + 1}", **rows}
@@ -327,6 +326,15 @@ class OutsideRest(FakeRest):
         if table == "applications":
             self.tables["application_events"].append({"id": "event-1", "application_id": row["id"], "status": row["status"]})
         return [row]
+
+
+def matches(row: dict[str, Any], key: str, value: str) -> bool:
+    target = row.get("posting", {}).get(key.removeprefix("posting.")) if key.startswith("posting.") else row.get(key)
+    if value.startswith("eq."):
+        return str(target) == value.removeprefix("eq.")
+    if value.startswith("neq."):
+        return str(target) != value.removeprefix("neq.")
+    return True
 
 
 def add_outside(monkeypatch: pytest.MonkeyPatch, db: OutsideRest, **job: Any) -> dict[str, str]:
@@ -692,3 +700,56 @@ def test_an_outside_job_whose_link_is_already_on_jobs_is_refused_even_when_added
 
     assert (refused.value.code, refused.value.fields) == (main.JOB_ALREADY_ADDED, {"application_id": "app-1"})
     assert not [update for update in db.updates if update[0] == "applications"]
+
+
+def test_a_link_keeps_the_query_that_names_its_job_off_known_boards():
+    assert main.job_link("https://gc.com/careers?ashby_jid=86355f25&utm_source=linkedin&gclid=x#Job-Openings") == (
+        "https://gc.com/careers?ashby_jid=86355f25"
+    )
+    assert main.job_link("https://gc.com/careers/?utm_source=linkedin#Job-Openings") == "https://gc.com/careers"
+    assert main.job_link(f"{RAMP_JOB}?departmentId=x#apply") == RAMP_JOB
+
+
+def gamechanger_added_by_hand() -> OutsideRest:
+    ads = {"id": "posting-1", "source": "manual", "url": "https://gc.com/careers", "title": "Software Engineer, Ads", "company": "GameChanger"}
+    return OutsideRest(postings=[ads], applications=[{"id": "app-1", "posting_id": "posting-1", "status": "applied"}])
+
+
+def test_a_job_added_by_hand_at_the_same_link_may_be_another_job_on_that_page(monkeypatch: pytest.MonkeyPatch):
+    db = gamechanger_added_by_hand()
+
+    with pytest.raises(main.CodedError) as refused:
+        add_outside(monkeypatch, db, url="https://gc.com/careers#Job-Openings")
+
+    assert (refused.value.status_code, refused.value.code, refused.value.fields) == (
+        409,
+        main.JOB_POSSIBLE_DUPLICATE,
+        {"application_id": "app-1"},
+    )
+
+
+def test_a_job_added_anyway_at_a_link_added_by_hand_is_saved_from_its_details(monkeypatch: pytest.MonkeyPatch):
+    db = gamechanger_added_by_hand()
+
+    with pytest.raises(main.CodedError) as refused:
+        add_outside(monkeypatch, db, url="https://gc.com/careers", add_anyway=True)
+    assert refused.value.code == main.JOB_LINK_UNREADABLE
+
+    result = add_outside(
+        monkeypatch,
+        db,
+        url="https://gc.com/careers",
+        add_anyway=True,
+        title="Senior Software Engineer, Platform",
+        company="GameChanger",
+        description="Builds the platform.",
+    )
+
+    assert result == {"application_id": "applications-2"}
+    new = db.tables["postings"][-1]
+    assert (new["id"], new["source"], new["url"], new["title"]) == (
+        "postings-2",
+        "manual",
+        "https://gc.com/careers",
+        "Senior Software Engineer, Platform",
+    )

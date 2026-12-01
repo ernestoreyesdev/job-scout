@@ -27,13 +27,15 @@ const WAYS: Record<Way, { title: string; icon: ReactNode }> = {
  * Adds a job applied to outside the app, picked from two cards. Manually: its link first, then, only when the app
  * can't read the link, the job's title, company and description. Via PDF: a job description file, with an optional
  * title, company and link. What was typed stays until the job is added, which closes the card and shows the result
- * beside its title. A job that's on Jobs, or may be, shows below the form to add anyway, when it only may be, or cancel.
+ * beside its title. A job that's on Jobs, or may be, shows below the form to add anyway, when it only may be, or cancel;
+ * adding anyway carries on through the job details step when the app asks for them.
  */
 export function AddJob() {
   const { run, pending, error } = useAction();
   const [way, setWay] = useState<Way | null>(null);
   const [last, setLast] = useState<AddJobResult | null>(null);
   const [needsDetails, setNeedsDetails] = useState(false);
+  const [addingAnyway, setAddingAnyway] = useState(false);
   const [open, setOpen] = useState(false);
   const message = last?.ok ? (last.message ?? null) : null;
   const unreadLink = last?.ok === false && !!last.needsDetails;
@@ -43,11 +45,13 @@ export function AddJob() {
     setWay(next);
     setLast(null);
     setNeedsDetails(false);
+    setAddingAnyway(false);
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formData = new FormData(event.currentTarget, (event.nativeEvent as SubmitEvent).submitter);
+    const anyway = formData.get("add_anyway") === "true";
     run(() => addOutsideJob(formData), "Could not add the job.", (result) => {
       setLast(result);
       if (result.ok) {
@@ -56,6 +60,7 @@ export function AddJob() {
         setNeedsDetails(false);
       } else if (result.needsDetails) {
         setNeedsDetails(true);
+        setAddingAnyway(anyway);
       }
     });
   }
@@ -95,10 +100,17 @@ export function AddJob() {
             </span>
           </div>
           {way === "manual" ? (
-            <ManualFields needsDetails={needsDetails} onChangeLink={() => setNeedsDetails(false)} />
+            <ManualFields
+              needsDetails={needsDetails}
+              onChangeLink={() => {
+                setNeedsDetails(false);
+                setAddingAnyway(false);
+              }}
+            />
           ) : (
             <PdfFields />
           )}
+          {needsDetails && addingAnyway && <input type="hidden" name="add_anyway" value="true" />}
           <Section title="Application">
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1">
