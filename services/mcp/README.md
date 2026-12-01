@@ -12,6 +12,11 @@ A local MCP server that lets Claude Desktop or Claude Code read and update your 
 - `analyze_job`: run a gap analysis against your resume.
 - `start_search` and `get_search`: start a search and follow it; its matches land on the Tracker.
 - `get_resume`: your primary resume's text.
+- `edit_job`: set your own title, company or description for a job.
+- `list_lessons`, `add_lesson`, `delete_lesson` and `refresh_lessons`: what scoring takes into account about you.
+- `hide_company`: hide a company from your searches, or show it again.
+- `list_searches`, `rerun_search` and `set_daily_email`: your recent searches, re-running a failed one, and the daily email.
+- `rescore_jobs`, `stop_run` and `clear_tracker`: score again, stop a run, and empty the Tracker.
 
 ## Settings
 

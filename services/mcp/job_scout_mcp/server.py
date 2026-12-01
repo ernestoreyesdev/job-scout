@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 
 from mcp.server import MCPServer
@@ -19,6 +19,10 @@ LIST_COLUMNS = (
 )
 JOB_COLUMNS = "*,posting:postings!inner(*),events:application_events(status,changed_at)"
 RUN_COLUMNS = "id,kind,input,status,error,progress,jobs_added,created_at,finished_at"
+LESSON_FADE_DAYS = 60
+MAX_LESSON_LENGTH = 200
+DAILY_SEARCH_CHOICES = 5
+DAILY_SEARCH_SCAN = 50
 
 INSTRUCTIONS = """
 Job Scout tracks the user's job search. Jobs are the ones they saved or applied to, or that moved past "new"; the
@@ -203,6 +207,221 @@ def build_server(job_scout: JobScout) -> MCPServer:
         if not rows:
             raise ToolError("No job with that id.")
         return with_edits(rows[0])
+
+    @server.tool()
+    def edit_job(
+        job_id: str, title: str | None = None, company: str | None = None, description: str | None = None
+    ) -> dict[str, Any]:
+        """
+        Sets the user's own title, company or description for a job, shown in place of the posting's; an empty string
+        goes back to the posting's. Its score and gap analysis are out of date until it's scored again.
+        """
+        fields = {"edited_title": title, "edited_company": company, "edited_description": description}
+        patch: dict[str, Any] = {key: value.strip() or None for key, value in fields.items() if value is not None}
+        if not patch:
+            raise ToolError("Give a title, company or description to change.")
+        patch |= {"resume_id": None, "gap_analysis": None, "gap_analyzed_at": None}
+        rows = call(
+            lambda: job_scout.update(
+                "applications",
+                {"id": f"eq.{job_id}", "select": "id,edited_title,edited_company,posting:postings(title,company)"},
+                patch,
+            )
+        )
+        if not rows:
+            raise ToolError("No job with that id.")
+        return with_edits(rows[0])
+
+    @server.tool()
+    def list_lessons() -> list[dict[str, Any]]:
+        """
+        What scoring takes into account about the user, oldest first: their own preferences (source "user") and
+        what Job Scout learned from their ratings and statuses, while confirmed in the last 60 days.
+        """
+        cutoff = (datetime.now(UTC) - timedelta(days=LESSON_FADE_DAYS)).isoformat()
+        return call(
+            lambda: job_scout.select(
+                "lessons",
+                {
+                    "select": "id,text,source,confirmed_at,created_at",
+                    "deleted_at": "is.null",
+                    "or": f"(source.eq.user,confirmed_at.gt.{cutoff})",
+                    "order": "created_at",
+                },
+            )
+        )
+
+    @server.tool()
+    def add_lesson(text: str) -> dict[str, Any]:
+        """Adds a preference in the user's words for scoring to follow, such as "No jobs that need a security
+        clearance"."""
+        lesson = text.strip()
+        if not lesson:
+            raise ToolError('Write a preference, such as "No jobs that need a security clearance".')
+        if len(lesson) > MAX_LESSON_LENGTH:
+            raise ToolError(f"Keep it under {MAX_LESSON_LENGTH} characters.")
+        rows = call(lambda: job_scout.insert("lessons", {"user_id": job_scout.user_id(), "text": lesson, "source": "user"}))
+        return {key: rows[0][key] for key in ("id", "text", "source")}
+
+    @server.tool()
+    def delete_lesson(lesson_id: str) -> dict[str, Any]:
+        """Removes a lesson; a learned one isn't learned again."""
+        rows = call(
+            lambda: job_scout.update(
+                "lessons", {"id": f"eq.{lesson_id}", "select": "id,text"}, {"deleted_at": datetime.now(UTC).isoformat()}
+            )
+        )
+        if not rows:
+            raise ToolError("No lesson with that id.")
+        return rows[0]
+
+    @server.tool()
+    def refresh_lessons() -> dict[str, Any]:
+        """Learns the lessons again from the user's ratings and statuses now. It calls Claude on the user's account, so
+        run it when asked."""
+        call(lambda: job_scout.agent("/me/lessons/refresh"))
+        return {"lessons": list_lessons()}
+
+    @server.tool()
+    def hide_company(company: str, hidden: bool = True) -> dict[str, Any]:
+        """Hides a company from the user's searches across all companies, or shows it again with hidden false. company
+        matches part of the name in Job Scout's company directory."""
+        companies = call(
+            lambda: job_scout.select(
+                "companies", {"select": "id,name", "name": f"ilike.*{company.strip()}*", "order": "name", "limit": "20"}
+            )
+        )
+        exact = [row for row in companies if row["name"].lower() == company.strip().lower()]
+        matches = exact or companies
+        if not matches:
+            raise ToolError("No company by that name in the directory.")
+        if len(matches) > 1:
+            raise ToolError(f"Several companies match: {', '.join(row['name'] for row in matches)}. Name one exactly.")
+        found = matches[0]
+        call(
+            lambda: job_scout.insert(
+                "hidden_companies",
+                {"user_id": job_scout.user_id(), "company_id": found["id"], "hidden": hidden},
+                resolution="merge-duplicates",
+            )
+        )
+        return {"company": found["name"], "hidden": hidden}
+
+    @server.tool()
+    def list_searches() -> dict[str, Any]:
+        """
+        The user's last 5 different searches, then any older search marked for the daily email, and whether daily
+        emails are on. A marked search runs each morning and emails its new strong matches while daily emails are on.
+        """
+        runs = call(
+            lambda: job_scout.select(
+                "agent_runs",
+                {"select": RUN_COLUMNS, "kind": "eq.search", "order": "created_at.desc", "limit": str(DAILY_SEARCH_SCAN)},
+            )
+        )
+        alerts = call(lambda: job_scout.select("search_alerts", {"select": "id,rule", "order": "created_at"}))
+        profiles = call(lambda: job_scout.select("profiles", {"select": "daily_emails"}))
+        recent: list[dict[str, Any]] = []
+        for run in runs:
+            if len(recent) == DAILY_SEARCH_CHOICES:
+                break
+            if not any(seen["input"] == run["input"] for seen in recent):
+                recent.append(run)
+        searches = [
+            {
+                "run_id": run["id"],
+                "alert_id": next((alert["id"] for alert in alerts if alert["rule"] == run["input"]), None),
+                "rule": run["input"],
+                "status": run["status"],
+                "created_at": run["created_at"],
+            }
+            for run in recent
+        ]
+        searches += [
+            {"run_id": None, "alert_id": alert["id"], "rule": alert["rule"]}
+            for alert in alerts
+            if not any(run["input"] == alert["rule"] for run in recent)
+        ]
+        for search in searches:
+            search["daily"] = search["alert_id"] is not None
+        return {"daily_emails": bool(profiles and profiles[0]["daily_emails"]), "searches": searches}
+
+    @server.tool()
+    def rerun_search(run_id: str, web_lookup: bool = False) -> dict[str, Any]:
+        """Starts a failed or stopped search again with the same rule; web_lookup also looks its company up on the web.
+        Returns the new run id for get_search."""
+        rows = call(lambda: job_scout.select("agent_runs", {"select": RUN_COLUMNS, "id": f"eq.{run_id}"}))
+        if not rows or rows[0]["kind"] != "search":
+            raise ToolError("No search with that id.")
+        previous = rows[0]
+        if previous["status"] not in ("failed", "stopped"):
+            raise ToolError("Only failed or stopped searches can be re-run. Start a new search with the same rule instead.")
+        rule = previous["input"]
+        if not rule.get("keywords"):
+            raise ToolError("This search has no keywords. Start a new one instead.")
+        return call(lambda: job_scout.agent("/runs/search", {**rule, "web_lookup": web_lookup or rule.get("web_lookup", False)}))
+
+    @server.tool()
+    def set_daily_email(on: bool, run_id: str | None = None, alert_id: str | None = None) -> dict[str, Any]:
+        """
+        With a search from list_searches (its run_id, or alert_id for an older one), marks it to run each morning or
+        unmarks it. With neither, turns the user's daily emails on or off; their marked searches stay marked either way.
+        """
+        if run_id is None and alert_id is None:
+            call(
+                lambda: job_scout.insert(
+                    "profiles", {"user_id": job_scout.user_id(), "daily_emails": on}, resolution="merge-duplicates"
+                )
+            )
+            return {"daily_emails": on}
+        alerts = call(lambda: job_scout.select("search_alerts", {"select": "id,rule"}))
+        if run_id is None:
+            if on:
+                raise ToolError("Re-run this search first, then mark it by its run id.")
+            call(lambda: job_scout.delete("search_alerts", {"id": f"eq.{alert_id}"}))
+            return {"alert_id": alert_id, "daily": False}
+        runs = call(lambda: job_scout.select("agent_runs", {"select": "id,kind,input", "id": f"eq.{run_id}"}))
+        if not runs or runs[0]["kind"] != "search":
+            raise ToolError("No search with that id.")
+        alert = next((row for row in alerts if row["rule"] == runs[0]["input"]), None)
+        if on and not alert:
+            call(
+                lambda: job_scout.insert(
+                    "search_alerts",
+                    {"user_id": job_scout.user_id(), "rule": runs[0]["input"]},
+                    {"on_conflict": "user_id,rule"},
+                    resolution="ignore-duplicates",
+                )
+            )
+        if not on and alert:
+            call(lambda: job_scout.delete("search_alerts", {"id": f"eq.{alert['id']}"}))
+        return {"run_id": run_id, "daily": on}
+
+    @server.tool()
+    def rescore_jobs(scope: Literal["jobs", "tracker"] = "jobs") -> dict[str, Any]:
+        """Scores again the jobs on Jobs or the Tracker that were scored against an older resume. It calls Claude on
+        the user's account. Returns the run id for get_search."""
+        return call(lambda: job_scout.agent("/runs/rescore", {"scope": scope}))
+
+    @server.tool()
+    def stop_run(run_id: str) -> dict[str, Any]:
+        """Stops a queued or running search or scoring run; jobs it already added stay."""
+        return call(lambda: job_scout.agent(f"/runs/{run_id}/stop"))
+
+    @server.tool()
+    def clear_tracker() -> dict[str, int]:
+        """
+        Empties the Tracker for good: unrated new matches are deleted, and rated ones and jobs past new leave it and
+        stay under Jobs. Confirm with the user first. Returns how many were deleted and kept.
+        """
+        deleted = call(
+            lambda: job_scout.delete(
+                "applications",
+                {"in_tracker": "eq.true", "status": "eq.new", "fit_label": "is.null", "select": "id"},
+            )
+        )
+        kept = call(lambda: job_scout.update("applications", {"in_tracker": "eq.true", "select": "id"}, {"in_tracker": False}))
+        return {"deleted": len(deleted), "kept": len(kept)}
 
     return server
 

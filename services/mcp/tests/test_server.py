@@ -1,4 +1,6 @@
+import base64
 import json
+import time
 from typing import Any
 
 import httpx
@@ -6,6 +8,7 @@ import pytest
 import respx
 from mcp.server.mcpserver.exceptions import ToolError
 
+from job_scout_mcp import session
 from job_scout_mcp.client import JobScout
 from job_scout_mcp.server import build_server
 from tests.fakes import AGENT, SUPABASE, fake_config, signed_in
@@ -108,7 +111,7 @@ async def test_add_job_passes_the_duplicate_warning_with_its_job(server):
         )
     )
 
-    with pytest.raises(ToolError, match=r"may be a duplicate\. \(job id a1\)"):
+    with pytest.raises(ToolError, match=r"may already be in Jobs as job a1\. Show that job to the user"):
         await server.call_tool("add_job", {"url": "https://jobs.example.com/1"})
 
 
@@ -220,3 +223,201 @@ async def test_delete_job_unknown_id(server):
 
     with pytest.raises(ToolError, match="No job"):
         await server.call_tool("delete_job", {"job_id": "missing"})
+
+
+@pytest.fixture
+def server_as_user(tmp_path):
+    config = fake_config(tmp_path)
+    claims = base64.urlsafe_b64encode(json.dumps({"sub": "u1"}).encode()).decode().rstrip("=")
+    session.save(config, session.Session(access_token=f"header.{claims}.signature", refresh_token="r", expires_at=time.time() + 3600))
+    return build_server(JobScout(config, httpx.Client()))
+
+
+@respx.mock
+async def test_edit_job_saves_the_edits_and_clears_the_score_and_analysis(server):
+    row = {"id": "a1", "edited_title": "AI Engineer", "edited_company": None, "posting": POSTING}
+    route = respx.patch(f"{REST}/applications").mock(return_value=httpx.Response(200, json=[row]))
+
+    edited = await call(server, "edit_job", {"job_id": "a1", "title": " AI Engineer ", "company": ""})
+
+    assert json.loads(route.calls[0].request.content) == {
+        "edited_title": "AI Engineer",
+        "edited_company": None,
+        "resume_id": None,
+        "gap_analysis": None,
+        "gap_analyzed_at": None,
+    }
+    assert (edited["posting"]["title"], edited["posting"]["company"]) == ("AI Engineer", "UnitedHealth Group")
+
+
+async def test_edit_job_needs_a_change(server):
+    with pytest.raises(ToolError, match="Give a title"):
+        await server.call_tool("edit_job", {"job_id": "a1"})
+
+
+@respx.mock
+async def test_list_lessons_reads_the_users_own_and_recently_confirmed_ones(server):
+    route = respx.get(f"{REST}/lessons").mock(return_value=httpx.Response(200, json=[{"id": "l1", "text": "No Go roles"}]))
+
+    assert await call(server, "list_lessons") == [{"id": "l1", "text": "No Go roles"}]
+
+    params = route.calls[0].request.url.params
+    assert params["deleted_at"] == "is.null"
+    assert params["or"].startswith("(source.eq.user,confirmed_at.gt.")
+
+
+@respx.mock
+async def test_add_lesson_saves_it_as_the_users_own(server_as_user):
+    route = respx.post(f"{REST}/lessons").mock(
+        return_value=httpx.Response(201, json=[{"id": "l1", "text": "No Go roles", "source": "user", "user_id": "u1"}])
+    )
+
+    added = await call(server_as_user, "add_lesson", {"text": " No Go roles "})
+
+    assert json.loads(route.calls[0].request.content) == {"user_id": "u1", "text": "No Go roles", "source": "user"}
+    assert added == {"id": "l1", "text": "No Go roles", "source": "user"}
+
+
+async def test_add_lesson_keeps_to_the_length_limit(server):
+    with pytest.raises(ToolError, match="under 200 characters"):
+        await server.call_tool("add_lesson", {"text": "x" * 201})
+
+
+@respx.mock
+async def test_delete_lesson_marks_it_deleted(server):
+    route = respx.patch(f"{REST}/lessons").mock(return_value=httpx.Response(200, json=[{"id": "l1", "text": "No Go roles"}]))
+
+    assert await call(server, "delete_lesson", {"lesson_id": "l1"}) == {"id": "l1", "text": "No Go roles"}
+    assert "deleted_at" in json.loads(route.calls[0].request.content)
+
+
+@respx.mock
+async def test_refresh_lessons_relearns_then_lists_them(server):
+    refresh = respx.post(f"{AGENT}/me/lessons/refresh").mock(return_value=httpx.Response(200, json={"usage": {}}))
+    respx.get(f"{REST}/lessons").mock(return_value=httpx.Response(200, json=[{"id": "l2", "text": "Prefers remote"}]))
+
+    assert await call(server, "refresh_lessons") == {"lessons": [{"id": "l2", "text": "Prefers remote"}]}
+    assert refresh.called
+
+
+@respx.mock
+async def test_hide_company_hides_the_exact_match(server_as_user):
+    respx.get(f"{REST}/companies").mock(
+        return_value=httpx.Response(200, json=[{"id": "c1", "name": "Acme"}, {"id": "c2", "name": "Acme Labs"}])
+    )
+    route = respx.post(f"{REST}/hidden_companies").mock(return_value=httpx.Response(201, json=[{}]))
+
+    assert await call(server_as_user, "hide_company", {"company": "acme"}) == {"company": "Acme", "hidden": True}
+
+    request = route.calls[0].request
+    assert json.loads(request.content) == {"user_id": "u1", "company_id": "c1", "hidden": True}
+    assert "resolution=merge-duplicates" in request.headers["prefer"]
+
+
+@respx.mock
+async def test_hide_company_asks_which_when_several_match(server):
+    respx.get(f"{REST}/companies").mock(
+        return_value=httpx.Response(200, json=[{"id": "c2", "name": "Acme Labs"}, {"id": "c3", "name": "Acme Robotics"}])
+    )
+
+    with pytest.raises(ToolError, match="Several companies match: Acme Labs, Acme Robotics"):
+        await server.call_tool("hide_company", {"company": "acme"})
+
+
+@respx.mock
+async def test_list_searches_gives_recent_different_searches_and_older_daily_ones(server):
+    rule, older = {"keywords": ["ai"]}, {"keywords": ["ml"]}
+    runs = [
+        {"id": "r2", "input": rule, "status": "done", "created_at": "2026-11-30"},
+        {"id": "r1", "input": rule, "status": "done", "created_at": "2026-11-29"},
+    ]
+    respx.get(f"{REST}/agent_runs").mock(return_value=httpx.Response(200, json=runs))
+    respx.get(f"{REST}/search_alerts").mock(
+        return_value=httpx.Response(200, json=[{"id": "s1", "rule": rule}, {"id": "s2", "rule": older}])
+    )
+    respx.get(f"{REST}/profiles").mock(return_value=httpx.Response(200, json=[{"daily_emails": True}]))
+
+    listed = await call(server, "list_searches")
+
+    assert listed["daily_emails"] is True
+    assert [(s["run_id"], s["alert_id"], s["daily"]) for s in listed["searches"]] == [("r2", "s1", True), (None, "s2", True)]
+
+
+@respx.mock
+async def test_rerun_search_starts_a_failed_search_again(server):
+    rule = {"keywords": ["ai"], "web_lookup": False}
+    respx.get(f"{REST}/agent_runs").mock(
+        return_value=httpx.Response(200, json=[{"id": "r1", "kind": "search", "status": "failed", "input": rule}])
+    )
+    route = respx.post(f"{AGENT}/runs/search").mock(return_value=httpx.Response(202, json={"run_id": "r2"}))
+
+    assert await call(server, "rerun_search", {"run_id": "r1", "web_lookup": True}) == {"run_id": "r2"}
+    assert json.loads(route.calls[0].request.content) == {"keywords": ["ai"], "web_lookup": True}
+
+
+@respx.mock
+async def test_rerun_search_refuses_a_finished_one(server):
+    respx.get(f"{REST}/agent_runs").mock(
+        return_value=httpx.Response(200, json=[{"id": "r1", "kind": "search", "status": "done", "input": {"keywords": ["ai"]}}])
+    )
+
+    with pytest.raises(ToolError, match="Only failed or stopped"):
+        await server.call_tool("rerun_search", {"run_id": "r1"})
+
+
+@respx.mock
+async def test_set_daily_email_turns_emails_on(server_as_user):
+    route = respx.post(f"{REST}/profiles").mock(return_value=httpx.Response(201, json=[{}]))
+
+    assert await call(server_as_user, "set_daily_email", {"on": True}) == {"daily_emails": True}
+    assert json.loads(route.calls[0].request.content) == {"user_id": "u1", "daily_emails": True}
+
+
+@respx.mock
+async def test_set_daily_email_marks_a_search(server_as_user):
+    rule = {"keywords": ["ai"]}
+    respx.get(f"{REST}/search_alerts").mock(return_value=httpx.Response(200, json=[]))
+    respx.get(f"{REST}/agent_runs").mock(return_value=httpx.Response(200, json=[{"id": "r1", "kind": "search", "input": rule}]))
+    route = respx.post(f"{REST}/search_alerts").mock(return_value=httpx.Response(201, json=[{}]))
+
+    assert await call(server_as_user, "set_daily_email", {"on": True, "run_id": "r1"}) == {"run_id": "r1", "daily": True}
+
+    request = route.calls[0].request
+    assert json.loads(request.content) == {"user_id": "u1", "rule": rule}
+    assert request.url.params["on_conflict"] == "user_id,rule"
+
+
+@respx.mock
+async def test_set_daily_email_unmarks_an_older_search(server):
+    respx.get(f"{REST}/search_alerts").mock(return_value=httpx.Response(200, json=[{"id": "s1", "rule": {}}]))
+    route = respx.delete(f"{REST}/search_alerts").mock(return_value=httpx.Response(200, json=[{"id": "s1"}]))
+
+    assert await call(server, "set_daily_email", {"on": False, "alert_id": "s1"}) == {"alert_id": "s1", "daily": False}
+    assert route.calls[0].request.url.params["id"] == "eq.s1"
+
+
+@respx.mock
+async def test_rescore_jobs_sends_the_scope(server):
+    route = respx.post(f"{AGENT}/runs/rescore").mock(return_value=httpx.Response(202, json={"run_id": "r1"}))
+
+    assert await call(server, "rescore_jobs", {"scope": "tracker"}) == {"run_id": "r1"}
+    assert json.loads(route.calls[0].request.content) == {"scope": "tracker"}
+
+
+@respx.mock
+async def test_stop_run_stops_it(server):
+    respx.post(f"{AGENT}/runs/r1/stop").mock(return_value=httpx.Response(200, json={"status": "stopped"}))
+
+    assert await call(server, "stop_run", {"run_id": "r1"}) == {"status": "stopped"}
+
+
+@respx.mock
+async def test_clear_tracker_deletes_unrated_new_matches_and_keeps_the_rest(server):
+    deleted = respx.delete(f"{REST}/applications").mock(return_value=httpx.Response(200, json=[{"id": "a1"}, {"id": "a2"}]))
+    kept = respx.patch(f"{REST}/applications").mock(return_value=httpx.Response(200, json=[{"id": "a3"}]))
+
+    assert await call(server, "clear_tracker") == {"deleted": 2, "kept": 1}
+
+    params = deleted.calls[0].request.url.params
+    assert (params["in_tracker"], params["status"], params["fit_label"]) == ("eq.true", "eq.new", "is.null")
+    assert json.loads(kept.calls[0].request.content) == {"in_tracker": False}
