@@ -5,6 +5,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 
 import { addOutsideJob, type AddJobResult } from "@/app/actions";
 import { FileDrop } from "@/components/file-drop";
+import { JobRow } from "@/components/job-row";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -26,7 +27,7 @@ const WAYS: Record<Way, { title: string; icon: ReactNode }> = {
  * Adds a job applied to outside the app, picked from two cards. Manually: its link first, then, only when the app
  * can't read the link, the job's title, company and description. Via PDF: a job description file, with an optional
  * title, company and link. What was typed stays until the job is added, which closes the card and shows the result
- * beside its title.
+ * beside its title. A job that's on Jobs, or may be, shows below the form to add anyway, when it only may be, or cancel.
  */
 export function AddJob() {
   const { run, pending, error } = useAction();
@@ -36,6 +37,7 @@ export function AddJob() {
   const [open, setOpen] = useState(false);
   const message = last?.ok ? (last.message ?? null) : null;
   const unreadLink = last?.ok === false && !!last.needsDetails;
+  const duplicate = last?.ok === false ? last.duplicate : undefined;
 
   function choose(next: Way | null) {
     setWay(next);
@@ -45,8 +47,8 @@ export function AddJob() {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = event.currentTarget;
-    run(() => addOutsideJob(new FormData(form)), "Could not add the job.", (result) => {
+    const formData = new FormData(event.currentTarget, (event.nativeEvent as SubmitEvent).submitter);
+    run(() => addOutsideJob(formData), "Could not add the job.", (result) => {
       setLast(result);
       if (result.ok) {
         setOpen(false);
@@ -118,14 +120,44 @@ export function AddJob() {
                 <Input id="applied_on" name="applied_on" type="date" />
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              <Button type="submit" size="sm" disabled={pending}>
-                <Plus />
-                {pending ? "Adding…" : "Add to Jobs"}
-              </Button>
-              {error && last && !unreadLink && <span className="text-destructive">{error}</span>}
-            </div>
+            {!duplicate && (
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <Button type="submit" size="sm" disabled={pending}>
+                  <Plus />
+                  {pending ? "Adding…" : "Add to Jobs"}
+                </Button>
+                {error && last && !unreadLink && <span className="text-destructive">{error}</span>}
+              </div>
+            )}
           </Section>
+          {duplicate && (
+            <Section>
+              <Warning>{error}</Warning>
+              <ul>
+                <JobRow job={duplicate.job} showNotes={false} currentResumeId={duplicate.resumeId} readOnly />
+              </ul>
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                {!duplicate.certain && (
+                  <Button type="submit" name="add_anyway" value="true" size="sm" disabled={pending}>
+                    <Plus />
+                    {pending ? "Adding…" : "Add anyway"}
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={pending}
+                  onClick={() => {
+                    setOpen(false);
+                    choose(null);
+                  }}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </Section>
+          )}
         </form>
       )}
     </details>
@@ -148,14 +180,16 @@ function WayCard({ way, onClick, children }: { way: Way; onClick: () => void; ch
   );
 }
 
-/** A titled part of the form, set off from the one above by a divider. */
-function Section({ title, note, children }: { title: ReactNode; note?: string; children: ReactNode }) {
+/** A part of the form, with an optional title, set off from the one above by a divider. */
+function Section({ title, note, children }: { title?: ReactNode; note?: string; children: ReactNode }) {
   return (
     <section className="mt-4 space-y-3 border-t pt-4">
-      <div className="space-y-0.5">
-        <h3 className="font-medium">{title}</h3>
-        {note && <p className="text-xs text-muted-foreground">{note}</p>}
-      </div>
+      {title && (
+        <div className="space-y-0.5">
+          <h3 className="font-medium">{title}</h3>
+          {note && <p className="text-xs text-muted-foreground">{note}</p>}
+        </div>
+      )}
       {children}
     </section>
   );
@@ -189,10 +223,7 @@ function ManualFields({ needsDetails, onChangeLink }: { needsDetails: boolean; o
       </Section>
       {needsDetails && (
         <Section title="Job details">
-          <p className="flex items-start gap-2 rounded-md bg-amber-100 px-3 py-2 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-            <CircleAlert className="mt-0.5 size-4 shrink-0" />
-            This link can&apos;t be read. Enter the job&apos;s details to save them with the link.
-          </p>
+          <Warning>This link can&apos;t be read. Enter the job&apos;s details to save them with the link.</Warning>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1">
               <Label htmlFor="title" className={LABEL}>
@@ -270,5 +301,14 @@ function PdfFields() {
         </div>
       </Section>
     </>
+  );
+}
+
+function Warning({ children }: { children: ReactNode }) {
+  return (
+    <p className="flex items-start gap-2 rounded-md bg-amber-100 px-3 py-2 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+      <CircleAlert className="mt-0.5 size-4 shrink-0" />
+      {children}
+    </p>
   );
 }

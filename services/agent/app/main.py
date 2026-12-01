@@ -7,6 +7,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from typing import Annotated, Any
+from urllib.parse import urlparse
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -58,6 +59,8 @@ RUN_TIME_LIMIT = timedelta(minutes=10)
 NO_KEY = "Scoring isn't available right now. The admin has been notified. Try again later."
 # Error codes the web app acts on, sent beside the message.
 JOB_LINK_UNREADABLE = "job_link_unreadable"
+JOB_ALREADY_ADDED = "job_already_added"
+JOB_POSSIBLE_DUPLICATE = "job_possible_duplicate"
 
 
 app = FastAPI(title="job-finder agent")
@@ -390,8 +393,9 @@ def add_outside_job(body: OutsideJob, user: User, settings: Config, background: 
     """
     Adds a job the user applied to outside the app to their Jobs, dated the day
     they applied. Moves it to `body.status` when it's past applied, and a job
-    the user already tracks, from this source or another, moves instead of
-    being added twice. A PDF gives the job's description, and its title and
+    still on the Tracker, from this source or another, moves instead of being
+    added twice. A 409 with the job's `application_id` when it's already on
+    Jobs, or may be by company and title unless `body.add_anyway`. A PDF gives the job's description, and its title and
     company when they're missing. When the job has no link on a known board,
     its company is looked up by name afterwards.
     """
@@ -403,14 +407,24 @@ def add_outside_job(body: OutsideJob, user: User, settings: Config, background: 
         label_linked_board(added, user, settings, service)
     if body.company and (body.url is None or board_from_url(body.url) is None):
         background.add_task(add_linked_company, body.company, user, settings)
-    rows = db.select("applications", {"posting_id": f"eq.{posting_id}", "select": "id,status"}) or same_job(db, service, posting_id)
+    exact = db.select("applications", {"posting_id": f"eq.{posting_id}", "select": "id,status"})
+    rows = exact or ([] if body.add_anyway else same_job(db, service, posting_id))
+    if exact and exact[0]["status"] != "new":
+        raise CodedError(409, "This job is already in Jobs.", JOB_ALREADY_ADDED, application_id=exact[0]["id"])
+    if rows and rows[0]["status"] != "new":
+        raise CodedError(
+            409,
+            "This job may be a duplicate from the one below. Confirm first before adding.",
+            JOB_POSSIBLE_DUPLICATE,
+            application_id=rows[0]["id"],
+        )
     if not rows:
         rows = db.insert(
             "applications",
             {"user_id": user.id, "posting_id": posting_id, "status": "applied", "in_tracker": False, "added_by": "user"},
             select="id,status",
         )
-    elif rows[0]["status"] in ("new", "saved"):
+    else:
         db.update("applications", {"id": f"eq.{rows[0]['id']}"}, {"status": "applied"})
     application_id = rows[0]["id"]
     if body.applied_on:
@@ -491,14 +505,18 @@ def delete_account(user: User, settings: Config) -> None:
 
 
 def same_job(user: Rest, service: Rest, posting_id: str) -> list[dict[str, Any]]:
-    """The user's tracked job with the posting's company and title from any source, as [{id, status}], or []."""
-    [posting] = service.select("postings", {"id": f"eq.{posting_id}", "select": "company,title"})
+    """
+    The user's tracked job with the posting's company and title from any source, as [{id, status}], or [].
+    A job with a different link on the same site is another job.
+    """
+    [posting] = service.select("postings", {"id": f"eq.{posting_id}", "select": "company,title,url"})
     key = job_key(posting["company"], posting["title"])
-    rows = user.select("applications", {"select": "id,status,posting:postings(company,title)"})
+    rows = user.select("applications", {"select": "id,status,posting:postings(company,title,url)"})
     return [
         {"id": row["id"], "status": row["status"]}
         for row in rows
         if job_key(row["posting"]["company"], row["posting"]["title"]) == key
+        and not other_job_on_same_site(posting["url"], row["posting"]["url"])
     ][:1]
 
 
@@ -609,15 +627,16 @@ def add_linked_company(company: str, user: CurrentUser, settings: Settings) -> N
 class CodedError(HTTPException):
     """An HTTP error with a short code the web app can act on."""
 
-    def __init__(self, status_code: int, detail: str, code: str):
+    def __init__(self, status_code: int, detail: str, code: str, **fields: str):
         super().__init__(status_code, detail)
         self.code = code
+        self.fields = fields
 
 
 @app.exception_handler(CodedError)
 async def coded_error(request: Request, error: CodedError) -> JSONResponse:
-    """Sends a coded error's message as `detail` and its code as `code`."""
-    return JSONResponse({"detail": error.detail, "code": error.code}, status_code=error.status_code)
+    """Sends a coded error's message as `detail`, its code as `code` and its other fields beside them."""
+    return JSONResponse({"detail": error.detail, "code": error.code, **error.fields}, status_code=error.status_code)
 
 
 def with_pdf_details(body: OutsideJob, user: CurrentUser, settings: Settings, service: Rest) -> OutsideJob:
@@ -651,3 +670,8 @@ def with_pdf_details(body: OutsideJob, user: CurrentUser, settings: Settings, se
     if not (title and company):
         raise HTTPException(422, "Couldn't find the job's title and company in this PDF. Enter them to add it.")
     return body.model_copy(update={"title": title, "company": company, "description": text[:MAX_DESCRIPTION_LENGTH]})
+
+
+def other_job_on_same_site(link: str | None, other: str | None) -> bool:
+    """Whether two links differ but are on the same site, so they point at two jobs."""
+    return bool(link and other and link != other and urlparse(link).netloc == urlparse(other).netloc)

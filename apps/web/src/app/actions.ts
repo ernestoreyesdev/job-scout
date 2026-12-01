@@ -29,10 +29,11 @@ import {
   type RescoreScope,
   type SearchRuleInput,
   type ThemeRow,
+  type TrackedJob,
   type WorkplaceTypeRow,
 } from "@/lib/db";
-import { AgentError, callAgent, JOB_LINK_UNREADABLE } from "@/lib/agent";
-import { getSignedInSource } from "@/lib/repository";
+import { AgentError, callAgent, JOB_ALREADY_ADDED, JOB_LINK_UNREADABLE, JOB_POSSIBLE_DUPLICATE } from "@/lib/agent";
+import { getPrimaryResume, getSignedInSource } from "@/lib/repository";
 import { describeSearch, sameRule } from "@/lib/runs";
 
 export interface ActionResult {
@@ -278,17 +279,23 @@ export async function saveTheme(theme: string): Promise<ActionResult> {
   });
 }
 
-export type AddJobResult = ActionResult & { message?: string; needsDetails?: boolean };
+export type AddJobResult = ActionResult & {
+  message?: string;
+  needsDetails?: boolean;
+  duplicate?: { job: TrackedJob; certain: boolean; resumeId: string | null };
+};
 
 /**
  * Adds a job the user applied to outside the app to Jobs, then starts scoring it against the primary resume. The
  * job comes from its link or a PDF of its description, whose title and company the agent reads when they're left
  * empty. It stays added when scoring can't start, such as while a search runs. `needsDetails` says the agent couldn't
- * read the link and needs the job's title, company and description.
+ * read the link and needs the job's title, company and description. `duplicate` is the job on Jobs it is, when
+ * `certain`, or may be, by company and title; `add_anyway` in the form adds it in the second case.
  */
 export async function addOutsideJob(formData: FormData): Promise<AddJobResult> {
   let message = "Added to Jobs. Scoring started.";
   let needsDetails = false;
+  let duplicate: AddJobResult["duplicate"];
   const result = await run("/jobs", async () => {
     const url = text(formData.get("url"));
     const pdf = formData.get("pdf");
@@ -306,11 +313,18 @@ export async function addOutsideJob(formData: FormData): Promise<AddJobResult> {
       title: text(formData.get("title")) || null,
       company: text(formData.get("company")) || null,
       description: text(formData.get("description")) || null,
+      add_anyway: formData.get("add_anyway") === "true",
     };
     try {
       await callAgent("/applications/outside", { method: "POST", body });
     } catch (error) {
       needsDetails = error instanceof AgentError && error.code === JOB_LINK_UNREADABLE;
+      const certain = error instanceof AgentError && error.code === JOB_ALREADY_ADDED;
+      if (error instanceof AgentError && error.applicationId && (certain || error.code === JOB_POSSIBLE_DUPLICATE)) {
+        const { repository } = await getSignedInSource();
+        const [job, resume] = await Promise.all([repository.getTrackedJob(error.applicationId), getPrimaryResume()]);
+        duplicate = { job, certain, resumeId: resume?.id ?? null };
+      }
       throw error;
     }
     try {
@@ -320,7 +334,7 @@ export async function addOutsideJob(formData: FormData): Promise<AddJobResult> {
       message = `Added to Jobs, but scoring didn't start: ${error instanceof Error ? error.message : "try Rescore later."}`;
     }
   });
-  return result.ok ? { ...result, message } : { ...result, needsDetails };
+  return result.ok ? { ...result, message } : { ...result, needsDetails, duplicate };
 }
 
 /** Deletes the signed-in account through the agent; the caller then signs the browser out. */

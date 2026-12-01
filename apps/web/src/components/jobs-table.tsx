@@ -5,7 +5,6 @@ import { useState } from "react";
 
 import { JobRow } from "@/components/job-row";
 import { RATED_PATH, type TrackedJob } from "@/lib/db";
-import { ISO_DAY } from "@/lib/format";
 
 /**
  * The jobs on one page of the Tracker or Jobs, one card each. On the Tracker's new jobs, a job moved past new or
@@ -46,9 +45,7 @@ export function JobsTable({
             job={job}
             showNotes={showNotes}
             onLeftTracker={onTracker ? (to) => setMoved({ title: job.posting.title, to }) : undefined}
-            staleResume={currentResumeId !== null && job.fit_score !== null && job.resume_id !== currentResumeId}
-            closedOn={job.posting.closed_at ? ISO_DAY.format(new Date(job.posting.closed_at)) : null}
-            timeline={job.events.map((event) => `${event.status === "new" ? "added" : event.status} ${ISO_DAY.format(new Date(event.changed_at))}`)}
+            currentResumeId={currentResumeId}
           />
         ))}
       </ul>

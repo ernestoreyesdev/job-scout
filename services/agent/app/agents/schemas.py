@@ -206,7 +206,8 @@ class OutsideJob(BaseModel):
     A job the user applied to outside the app: its link or a PDF of its
     description (base64), the status it has reached and when they applied. The
     title, company and description are used when the app can't read the link;
-    with a PDF, a missing title or company is read from it.
+    with a PDF, a missing title or company is read from it. `add_anyway` adds it
+    even when it may duplicate a job on Jobs.
     """
 
     url: str | None = Field(default=None, min_length=8, max_length=MAX_URL_LENGTH, pattern=r"^https?://")
@@ -216,6 +217,7 @@ class OutsideJob(BaseModel):
     title: str | None = Field(default=None, max_length=MAX_TITLE_LENGTH)
     company: str | None = Field(default=None, max_length=MAX_COMPANY_LENGTH)
     description: str | None = Field(default=None, max_length=MAX_DESCRIPTION_LENGTH)
+    add_anyway: bool = False
 
     @model_validator(mode="after")
     def link_or_pdf(self) -> "OutsideJob":

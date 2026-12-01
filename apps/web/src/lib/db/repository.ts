@@ -28,6 +28,15 @@ const RUN_COLUMNS = "id, user_id, kind, input, status, error, error_code, progre
 
 export type JobFinderClient = SupabaseClient<Database>;
 
+const TRACKED_JOB_COLUMNS =
+  "*, posting:postings!inner(id, source, board, external_id, title, company, location, url, posted_at, workplace_type, closed_at, salary_min, salary_max, salary_currency, salary_period, clearance, visa_sponsorship, years_experience, tech_stack, details_extracted_at, created_at, updated_at), events:application_events(status, changed_at)";
+
+type SignalSources = {
+  reposted: Set<string>;
+  copies: Map<string, { id: string; status: ApplicationStatusRow }[]>;
+  now: number;
+};
+
 type TrackedJobRow = ApplicationRow & {
   posting: Omit<PostingRow, "description" | "description_hash">;
   events: Pick<ApplicationEventRow, "status" | "changed_at">[];
@@ -130,10 +139,7 @@ export class JobFinderRepository {
     const result = await this.paged<TrackedJobRow>(page, (from, to) => {
       let query = this.client
         .from("applications")
-        .select(
-          "*, posting:postings!inner(id, source, board, external_id, title, company, location, url, posted_at, workplace_type, closed_at, salary_min, salary_max, salary_currency, salary_period, clearance, visa_sponsorship, years_experience, tech_stack, details_extracted_at, created_at, updated_at), events:application_events(status, changed_at)",
-          { count: "exact" },
-        );
+        .select(TRACKED_JOB_COLUMNS, { count: "exact" });
       query = inView(query, view);
       if (filters.status) query = query.eq("status", filters.status);
       if (atCompany) query = query.in("id", atCompany);
@@ -157,11 +163,20 @@ export class JobFinderRepository {
               : query.order("fit_score", { ascending: sort === "asc", nullsFirst: false });
       return ordered.order("id").order("changed_at", { referencedTable: "events" }).range(from, to);
     });
-    const items = result.items.map((job) => ({
-      ...job,
-      posting: { ...job.posting, title: job.edited_title ?? job.posting.title, company: job.edited_company ?? job.posting.company },
-    }));
-    return { ...result, items: await this.withSignals(items) };
+    return { ...result, items: await this.withSignals(result.items.map(withEdits)) };
+  }
+
+  /** One job the user tracks, as the Tracker and Jobs list it. */
+  async getTrackedJob(id: string): Promise<TrackedJob> {
+    const { data, error } = await this.client
+      .from("applications")
+      .select(TRACKED_JOB_COLUMNS)
+      .eq("id", id)
+      .order("changed_at", { referencedTable: "events" })
+      .single();
+    if (error) throw error;
+    const job = withEdits(data);
+    return withSignal(job, await this.signalSources([job.posting.id]));
   }
 
   /**
@@ -170,13 +185,18 @@ export class JobFinderRepository {
    */
   private async withSignals(jobs: TrackedJobRow[]): Promise<TrackedJob[]> {
     if (!jobs.length) return [];
+    const sources = await this.signalSources(jobs.map((job) => job.posting.id));
+    return jobs.map((job) => withSignal(job, sources));
+  }
+
+  /** What signals are read from: the given postings that are reposts, and the user's jobs grouped by `jobKey`. */
+  private async signalSources(postingIds: string[]): Promise<SignalSources> {
     const [{ data: reposts, error }, { data: tracked, error: trackedError }] = await Promise.all([
-      this.client.rpc("reposted_postings", { job_ids: jobs.map((job) => job.posting.id), days: REPOST_DAYS }),
+      this.client.rpc("reposted_postings", { job_ids: postingIds, days: REPOST_DAYS }),
       this.client.from("applications").select("id, status, edited_title, edited_company, posting:postings!inner(company, title)"),
     ]);
     if (error) throw error;
     if (trackedError) throw trackedError;
-    const reposted = new Set(reposts.map((row) => row.id));
     const copies = new Map<string, { id: string; status: ApplicationStatusRow }[]>();
     for (const row of tracked) {
       const key = jobKey(row.edited_company ?? row.posting.company, row.edited_title ?? row.posting.title);
@@ -184,19 +204,7 @@ export class JobFinderRepository {
       group.push({ id: row.id, status: row.status });
       copies.set(key, group);
     }
-    const now = Date.now();
-    const days = (date: string) => daysSince(date, now);
-    return jobs.map((job) => {
-      return {
-        ...job,
-        signals: {
-          openDays: job.posting.closed_at ? null : days(job.posting.posted_at ?? job.posting.created_at),
-          reposted: reposted.has(job.posting.id),
-          duplicateOf:
-            copies.get(jobKey(job.posting.company, job.posting.title))?.find((copy) => copy.id !== job.id)?.status ?? null,
-        },
-      };
-    });
+    return { reposted: new Set(reposts.map((row) => row.id)), copies, now: Date.now() };
   }
 
   /** Saves a job's changes and returns where it ended up, after the database's Tracker rules moved it. */
@@ -490,4 +498,24 @@ function inView<Q extends ViewFilter>(query: Q, view: JobView): Q {
 
 function daysSince(date: string, now: number): number {
   return Math.floor((now - new Date(date).getTime()) / DAY_MS);
+}
+
+/** A tracked job with the title and company the user edited in place of the posting's. */
+function withEdits(job: TrackedJobRow): TrackedJobRow {
+  return {
+    ...job,
+    posting: { ...job.posting, title: job.edited_title ?? job.posting.title, company: job.edited_company ?? job.posting.company },
+  };
+}
+
+/** A job with its signals, read from `sources`. */
+function withSignal(job: TrackedJobRow, { reposted, copies, now }: SignalSources): TrackedJob {
+  return {
+    ...job,
+    signals: {
+      openDays: job.posting.closed_at ? null : daysSince(job.posting.posted_at ?? job.posting.created_at, now),
+      reposted: reposted.has(job.posting.id),
+      duplicateOf: copies.get(jobKey(job.posting.company, job.posting.title))?.find((copy) => copy.id !== job.id)?.status ?? null,
+    },
+  };
 }

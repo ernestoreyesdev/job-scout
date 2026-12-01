@@ -17,6 +17,7 @@ import {
   type GapItem,
   type TrackedJob,
 } from "@/lib/db";
+import { ISO_DAY } from "@/lib/format";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
 
@@ -48,26 +49,29 @@ const WARNING_CHIP =
 /**
  * One tracked job as a card with its score, facts, fit summary, status and actions. Thumbs up or down rates the fit,
  * and clicking the active one clears it. `onLeftTracker` runs when a save takes the job off the Tracker, saying where
- * it went: to Rated when it's still new, and to Jobs otherwise.
+ * it went: to Rated when it's still new, and to Jobs otherwise. `readOnly` shows the job without its actions.
  */
 export function JobRow({
   job,
   showNotes,
   onLeftTracker,
-  staleResume,
-  closedOn,
-  timeline,
+  currentResumeId,
+  readOnly = false,
 }: {
   job: TrackedJob;
   showNotes: boolean;
   onLeftTracker?: (to: "jobs" | "rated") => void;
-  staleResume: boolean;
-  closedOn: string | null;
-  timeline: string[];
+  currentResumeId: string | null;
+  readOnly?: boolean;
 }) {
   const { run, pending, error } = useAction();
   const [expanded, setExpanded] = useState(false);
   const { openDays, reposted, duplicateOf } = job.signals;
+  const staleResume = currentResumeId !== null && job.fit_score !== null && job.resume_id !== currentResumeId;
+  const closedOn = job.posting.closed_at ? ISO_DAY.format(new Date(job.posting.closed_at)) : null;
+  const timeline = job.events.map(
+    (event) => `${event.status === "new" ? "added" : event.status} ${ISO_DAY.format(new Date(event.changed_at))}`,
+  );
   const addedByUser = job.added_by === "user";
   const ghost = [
     openDays !== null && openDays >= GHOST_JOB_DAYS && `Open ${openDays} days`,
@@ -214,7 +218,7 @@ export function JobRow({
                 ))}
               </div>
             )}
-            {(!job.gap_analysis || showNotes) && (
+            {!readOnly && (!job.gap_analysis || showNotes) && (
               <div className="flex flex-wrap gap-2">
                 {!job.gap_analysis && (
                   <Button variant="outline" size="sm" onClick={analyze} disabled={pending}>
@@ -229,7 +233,12 @@ export function JobRow({
         {error && <p className="mt-2 text-sm text-destructive">{error}</p>}
       </div>
       <div className="flex w-full shrink-0 items-center justify-between gap-2 sm:w-auto sm:flex-col sm:items-end sm:justify-start">
-        <Select key={job.status} defaultValue={job.status} onValueChange={(value) => save("status", value)} disabled={pending}>
+        <Select
+          key={job.status}
+          defaultValue={job.status}
+          onValueChange={(value) => save("status", value)}
+          disabled={pending || readOnly}
+        >
           <SelectTrigger size="sm" className="w-32 rounded-full capitalize">
             <SelectValue />
           </SelectTrigger>
@@ -241,38 +250,40 @@ export function JobRow({
             ))}
           </SelectContent>
         </Select>
-        <div className="flex gap-0.5">
-          {(["good", "bad"] as const satisfies readonly FitLabelRow[]).map((label) => {
-            const active = job.fit_label === label;
-            const Icon = label === "good" ? ThumbsUp : ThumbsDown;
-            return (
-              <Button
-                key={label}
-                variant="ghost"
-                size="icon-sm"
-                onClick={() => save("fitLabel", active ? "" : label)}
-                disabled={pending}
-                aria-pressed={active}
-                title={label === "good" ? "Good fit" : "Bad fit"}
-                aria-label={`Mark ${job.posting.title} as a ${label} fit`}
-                className={cn("text-muted-foreground", active && (label === "good" ? "text-emerald-600" : "text-destructive"))}
-              >
-                <Icon className={cn(active && "fill-current")} />
-              </Button>
-            );
-          })}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onClick={remove}
-            disabled={pending}
-            title="Delete from Tracker and Jobs"
-            aria-label={`Delete ${job.posting.title} from the Tracker and Jobs`}
-            className="text-muted-foreground"
-          >
-            <Trash2 />
-          </Button>
-        </div>
+        {!readOnly && (
+          <div className="flex gap-0.5">
+            {(["good", "bad"] as const satisfies readonly FitLabelRow[]).map((label) => {
+              const active = job.fit_label === label;
+              const Icon = label === "good" ? ThumbsUp : ThumbsDown;
+              return (
+                <Button
+                  key={label}
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={() => save("fitLabel", active ? "" : label)}
+                  disabled={pending}
+                  aria-pressed={active}
+                  title={label === "good" ? "Good fit" : "Bad fit"}
+                  aria-label={`Mark ${job.posting.title} as a ${label} fit`}
+                  className={cn("text-muted-foreground", active && (label === "good" ? "text-emerald-600" : "text-destructive"))}
+                >
+                  <Icon className={cn(active && "fill-current")} />
+                </Button>
+              );
+            })}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={remove}
+              disabled={pending}
+              title="Delete from Tracker and Jobs"
+              aria-label={`Delete ${job.posting.title} from the Tracker and Jobs`}
+              className="text-muted-foreground"
+            >
+              <Trash2 />
+            </Button>
+          </div>
+        )}
       </div>
     </li>
   );

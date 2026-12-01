@@ -469,11 +469,17 @@ def test_an_admin_account_cant_be_deleted(monkeypatch: pytest.MonkeyPatch):
 
 
 def test_an_outside_job_tracked_from_another_source_moves_instead_of_being_added(monkeypatch: pytest.MonkeyPatch):
-    hn = {"id": "hn-1", "source": "hackernews", "title": "Sr Software Engineer, Backend", "company": "Ramp"}
+    hn = {
+        "id": "hn-1",
+        "source": "hackernews",
+        "url": "https://news.ycombinator.com/item?id=1",
+        "title": "Sr Software Engineer, Backend",
+        "company": "Ramp",
+    }
     board = {"id": "board-1", "source": "ashby", "url": RAMP_JOB, "title": "Senior Software Engineer Backend", "company": "Ramp"}
     db = OutsideRest(
         postings=[hn, board],
-        applications=[{"id": "app-1", "posting_id": "hn-1", "status": "saved", "in_tracker": True}],
+        applications=[{"id": "app-1", "posting_id": "hn-1", "status": "new", "in_tracker": True}],
         companies=[{"source": "ashby", "board": "ramp", "name": "Ramp"}],
     )
 
@@ -607,3 +613,82 @@ def test_a_scanned_pdf_or_a_file_that_isnt_a_pdf_is_refused(monkeypatch: pytest.
 def test_an_outside_job_needs_a_link_or_a_pdf():
     with pytest.raises(ValidationError, match="link or a PDF"):
         main.OutsideJob(title="Engineer", company="Acme", description="Builds things.")
+
+
+def test_an_outside_job_with_another_link_on_the_same_site_is_added_as_its_own_job(monkeypatch: pytest.MonkeyPatch):
+    tracked = {
+        "id": "posting-1",
+        "source": "manual",
+        "url": "https://careers.example.com/job/san-francisco/senior-ai-ml-engineer/1",
+        "title": "Senior AI/ML Engineer",
+        "company": "Example",
+    }
+    db = OutsideRest(postings=[tracked], applications=[{"id": "app-1", "posting_id": "posting-1", "status": "applied"}])
+
+    result = add_outside(
+        monkeypatch,
+        db,
+        url="https://careers.example.com/job/eden-prairie/sr-ai-ml-engineer/2",
+        title="Sr. AI/ML Engineer",
+        company="Example",
+        description="Builds models.",
+    )
+
+    assert result == {"application_id": "applications-2"}
+    [(_, application)] = [insert for insert in db.inserts if insert[0] == "applications"]
+    assert application["posting_id"] == "postings-2"
+
+
+def ramp_tracked_on_jobs(status: str = "applied") -> OutsideRest:
+    hn = {
+        "id": "hn-1",
+        "source": "hackernews",
+        "url": "https://news.ycombinator.com/item?id=1",
+        "title": "Sr Software Engineer, Backend",
+        "company": "Ramp",
+    }
+    board = {"id": "board-1", "source": "ashby", "url": RAMP_JOB, "title": "Senior Software Engineer Backend", "company": "Ramp"}
+    return OutsideRest(
+        postings=[hn, board],
+        applications=[{"id": "app-1", "posting_id": "hn-1", "status": status, "in_tracker": False}],
+        companies=[{"source": "ashby", "board": "ramp", "name": "Ramp"}],
+    )
+
+
+def test_an_outside_job_that_may_be_on_jobs_waits_for_the_user_to_confirm(monkeypatch: pytest.MonkeyPatch):
+    db = ramp_tracked_on_jobs()
+
+    with pytest.raises(main.CodedError) as refused:
+        add_outside(monkeypatch, db, url=RAMP_JOB)
+
+    assert (refused.value.status_code, refused.value.code, refused.value.fields) == (
+        409,
+        main.JOB_POSSIBLE_DUPLICATE,
+        {"application_id": "app-1"},
+    )
+    assert not [insert for insert in db.inserts if insert[0] == "applications"]
+    assert not [update for update in db.updates if update[0] == "applications"]
+
+
+def test_an_outside_job_added_anyway_is_its_own_job(monkeypatch: pytest.MonkeyPatch):
+    db = ramp_tracked_on_jobs()
+
+    result = add_outside(monkeypatch, db, url=RAMP_JOB, add_anyway=True)
+
+    assert result == {"application_id": "applications-2"}
+    [(_, application)] = [insert for insert in db.inserts if insert[0] == "applications"]
+    assert application["posting_id"] == "board-1"
+
+
+def test_an_outside_job_whose_link_is_already_on_jobs_is_refused_even_when_added_anyway(monkeypatch: pytest.MonkeyPatch):
+    db = OutsideRest(
+        postings=[{"id": "posting-1", "url": RAMP_JOB, "title": "Software Engineer, Backend", "company": "Ramp"}],
+        applications=[{"id": "app-1", "posting_id": "posting-1", "status": "interviewing"}],
+        companies=[{"source": "ashby", "board": "ramp", "name": "Ramp"}],
+    )
+
+    with pytest.raises(main.CodedError) as refused:
+        add_outside(monkeypatch, db, url=RAMP_JOB, add_anyway=True)
+
+    assert (refused.value.code, refused.value.fields) == (main.JOB_ALREADY_ADDED, {"application_id": "app-1"})
+    assert not [update for update in db.updates if update[0] == "applications"]
