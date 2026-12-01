@@ -117,13 +117,23 @@ export function JobRow({
       </span>
     ),
     duplicateOf && (
-      <span key="chip:duplicate" className={WARNING_CHIP} title="You track another job with the same company and title">
+      <span key="chip:duplicate" className={`${WARNING_CHIP} gap-1.5`} title="You track another job with the same company and title">
         Possible duplicate, other copy {duplicateOf}
+        {!readOnly && (
+          <button
+            type="button"
+            className="underline underline-offset-2 hover:no-underline disabled:opacity-50"
+            onClick={() => save("notDuplicate", "true")}
+            disabled={pending}
+          >
+            Not a duplicate
+          </button>
+        )}
       </span>
     ),
   ].filter(Boolean);
 
-  function save(field: "status" | "notes" | "fitLabel", value: string) {
+  function save(field: "status" | "notes" | "fitLabel" | "notDuplicate", value: string) {
     const formData = new FormData();
     formData.set(field, value);
     run(() => updateApplication(job.id, formData), "Could not save.", ({ placement }) => {

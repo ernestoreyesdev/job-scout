@@ -20,7 +20,7 @@ import type {
 } from "./schema";
 import { DAY_MS, GHOST_JOB_DAYS, LESSON_FADE_DAYS, REPOST_DAYS, isSkippedKind } from "./schema";
 import type { FunnelJob, ScoredJob } from "../insights";
-import { jobKey } from "../job-key";
+import { jobKey, otherJobOnSameSite } from "../job-key";
 
 /** Most rows an Insights query reads. */
 const MAX_INSIGHT_ROWS = 10_000;
@@ -33,7 +33,7 @@ const TRACKED_JOB_COLUMNS =
 
 type SignalSources = {
   reposted: Set<string>;
-  copies: Map<string, { id: string; status: ApplicationStatusRow }[]>;
+  copies: Map<string, { id: string; status: ApplicationStatusRow; url: string | null }[]>;
   now: number;
 };
 
@@ -68,7 +68,12 @@ export type JobView = "tracker" | "jobs" | "rated";
 
 export type DirectoryCompany = CompanyRow & { hidden: boolean };
 
-export type ApplicationPatch = { status?: ApplicationStatusRow; notes?: string | null; fit_label?: FitLabelRow | null };
+export type ApplicationPatch = {
+  status?: ApplicationStatusRow;
+  notes?: string | null;
+  fit_label?: FitLabelRow | null;
+  not_duplicate?: boolean;
+};
 
 export type JobEdits = Pick<ApplicationRow, "edited_title" | "edited_company" | "edited_description">;
 
@@ -181,7 +186,8 @@ export class JobFinderRepository {
 
   /**
    * Adds each job's signals: its dates, whether the database says it's a repost, as `reposted_postings` defines it,
-   * and the status of another job the user tracks with the same company and title, as `jobKey` compares them.
+   * and the status of another job the user tracks with the same company and title, as `jobKey` compares them, unless
+   * the job is marked not a duplicate or the two links are different jobs on the same site.
    */
   private async withSignals(jobs: TrackedJobRow[]): Promise<TrackedJob[]> {
     if (!jobs.length) return [];
@@ -189,19 +195,25 @@ export class JobFinderRepository {
     return jobs.map((job) => withSignal(job, sources));
   }
 
-  /** What signals are read from: the given postings that are reposts, and the user's jobs grouped by `jobKey`. */
+  /**
+   * What signals are read from: the given postings that are reposts, and the user's jobs grouped by `jobKey`, leaving
+   * out jobs marked not a duplicate.
+   */
   private async signalSources(postingIds: string[]): Promise<SignalSources> {
     const [{ data: reposts, error }, { data: tracked, error: trackedError }] = await Promise.all([
       this.client.rpc("reposted_postings", { job_ids: postingIds, days: REPOST_DAYS }),
-      this.client.from("applications").select("id, status, edited_title, edited_company, posting:postings!inner(company, title)"),
+      this.client
+        .from("applications")
+        .select("id, status, edited_title, edited_company, posting:postings!inner(company, title, url)")
+        .eq("not_duplicate", false),
     ]);
     if (error) throw error;
     if (trackedError) throw trackedError;
-    const copies = new Map<string, { id: string; status: ApplicationStatusRow }[]>();
+    const copies: SignalSources["copies"] = new Map();
     for (const row of tracked) {
       const key = jobKey(row.edited_company ?? row.posting.company, row.edited_title ?? row.posting.title);
       const group = copies.get(key) ?? [];
-      group.push({ id: row.id, status: row.status });
+      group.push({ id: row.id, status: row.status, url: row.posting.url });
       copies.set(key, group);
     }
     return { reposted: new Set(reposts.map((row) => row.id)), copies, now: Date.now() };
@@ -515,7 +527,11 @@ function withSignal(job: TrackedJobRow, { reposted, copies, now }: SignalSources
     signals: {
       openDays: job.posting.closed_at ? null : daysSince(job.posting.posted_at ?? job.posting.created_at, now),
       reposted: reposted.has(job.posting.id),
-      duplicateOf: copies.get(jobKey(job.posting.company, job.posting.title))?.find((copy) => copy.id !== job.id)?.status ?? null,
+      duplicateOf: job.not_duplicate
+        ? null
+        : (copies
+            .get(jobKey(job.posting.company, job.posting.title))
+            ?.find((copy) => copy.id !== job.id && !otherJobOnSameSite(job.posting.url, copy.url))?.status ?? null),
     },
   };
 }

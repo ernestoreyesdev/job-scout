@@ -157,6 +157,7 @@ export async function updateApplication(id: string, formData: FormData): Promise
     const status = formData.get("status");
     const notes = formData.get("notes");
     const fitLabel = formData.get("fitLabel");
+    const notDuplicate = formData.get("notDuplicate");
     if (status !== null && !APPLICATION_STATUSES.includes(status as ApplicationStatusRow)) {
       throw new Error("Unknown status.");
     }
@@ -169,6 +170,7 @@ export async function updateApplication(id: string, formData: FormData): Promise
       ...(status !== null && { status: status as ApplicationStatusRow }),
       ...(notes !== null && { notes: text(notes) || null }),
       ...(fitLabel !== null && { fit_label: (fitLabel || null) as FitLabelRow | null }),
+      ...(notDuplicate !== null && { not_duplicate: notDuplicate === "true" }),
     });
   });
   return { ...result, placement };

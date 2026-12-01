@@ -181,6 +181,7 @@ export type ApplicationRow = {
   edited_title: string | null;
   edited_company: string | null;
   edited_description: string | null;
+  not_duplicate: boolean;
   created_at: string;
   updated_at: string;
 };

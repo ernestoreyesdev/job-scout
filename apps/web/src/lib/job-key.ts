@@ -10,3 +10,13 @@ export function jobKey(company: string, title: string): string {
   const words = title.toLowerCase().match(/[a-z0-9]+/g) ?? [];
   return `${name}|${words.map((word) => TITLE_ABBREVIATIONS[word] ?? word).join(" ")}`;
 }
+
+/** Whether two links differ but are on the same site, so they point at two jobs, as the agent's `other_job_on_same_site` does. */
+export function otherJobOnSameSite(link: string | null, other: string | null): boolean {
+  if (!link || !other || link === other) return false;
+  try {
+    return new URL(link).host === new URL(other).host;
+  } catch {
+    return false;
+  }
+}
