@@ -24,7 +24,7 @@ export type JobSourceRow =
   | "hackernews"
   | "manual";
 
-export const APPLICATION_STATUSES = ["new", "saved", "applied", "interviewing", "offer", "rejected"] as const;
+export const APPLICATION_STATUSES = ["new", "saved", "applied", "interviewing", "offer", "rejected", "closed"] as const;
 export const STATUS_LABELS: Record<(typeof APPLICATION_STATUSES)[number], string> = {
   new: "New",
   saved: "Saved",
@@ -32,6 +32,7 @@ export const STATUS_LABELS: Record<(typeof APPLICATION_STATUSES)[number], string
   interviewing: "Interviewing",
   offer: "Offer",
   rejected: "Rejected",
+  closed: "Closed",
 };
 
 /** Statuses a job applied to outside the app can be added with. */
