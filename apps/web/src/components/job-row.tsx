@@ -448,9 +448,9 @@ function stepLook(status: ApplicationStatusRow): { dot: string; text: string } {
 function FitList({ title, items, good }: { title: string; items: string[]; good: boolean }) {
   const [all, setAll] = useState(false);
   const Icon = good ? Check : Minus;
-  const tone = good ? "text-emerald-800 dark:text-emerald-300" : "text-amber-800 dark:text-amber-300";
+  const tone = good ? "text-emerald-800 dark:text-emerald-300" : "text-rose-800 dark:text-rose-300";
   return (
-    <div className={cn("rounded-lg px-3 py-2.5 text-sm", good ? "bg-emerald-500/10" : "bg-amber-500/10")}>
+    <div className={cn("rounded-lg px-3 py-2.5 text-sm", good ? "bg-emerald-500/10" : "bg-rose-500/10")}>
       <p className={cn("text-xs font-medium", tone)}>{title}</p>
       <ul className="mt-1.5 space-y-1">
         {(all ? items : items.slice(0, PANEL_ITEMS)).map((item) => (
