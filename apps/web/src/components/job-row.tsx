@@ -354,7 +354,7 @@ function postingFacts(posting: TrackedJob["posting"]): string[] {
   return facts;
 }
 
-/** One gap analysis group on a tinted panel, folded to its title and count until opened. */
+/** One gap analysis group on a tinted panel, folded to its title and count until opened, with one requirement open at a time. */
 function GapList({
   title,
   items,
@@ -369,6 +369,7 @@ function GapList({
   panel: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [openRow, setOpenRow] = useState<string | null>(null);
   return (
     <div className={cn("rounded-lg px-3 py-2 text-sm", panel)}>
       <button
@@ -383,9 +384,15 @@ function GapList({
         {items.length > 0 && <ChevronDown className={cn("ml-auto size-3.5 transition-transform", open && "rotate-180")} aria-hidden />}
       </button>
       {open && (
-        <ul className="mt-1.5">
+        <ul className="mt-2 space-y-1.5 pb-1">
           {items.map((item) => (
-            <GapRow key={item.requirement} item={item} />
+            <GapRow
+              key={item.requirement}
+              item={item}
+              tone={tone}
+              open={openRow === item.requirement}
+              onToggle={() => setOpenRow(openRow === item.requirement ? null : item.requirement)}
+            />
           ))}
         </ul>
       )}
@@ -497,16 +504,15 @@ function tidyLocation(location: string): string {
   return [...new Set(location.split(";").map((part) => shortLocation(part.trim())))].join("; ");
 }
 
-/** One requirement on a line, opening to what the resume shows and how to talk about it. */
-function GapRow({ item }: { item: GapItem }) {
-  const [open, setOpen] = useState(false);
+/** One requirement on its own card, opening to what the resume shows and how to talk about it. */
+function GapRow({ item, tone, open, onToggle }: { item: GapItem; tone: string; open: boolean; onToggle: () => void }) {
   return (
-    <li>
+    <li className="rounded-md border bg-card">
       <button
         type="button"
-        onClick={() => setOpen(!open)}
+        onClick={onToggle}
         aria-expanded={open}
-        className="flex w-full items-start gap-2 py-1 text-left"
+        className="flex w-full items-start gap-2 px-3 py-2 text-left font-medium"
       >
         <span className="flex-1">{item.requirement}</span>
         <ChevronDown
@@ -515,15 +521,15 @@ function GapRow({ item }: { item: GapItem }) {
         />
       </button>
       {open && (
-        <div className="space-y-1.5 pb-2 text-[13px]">
+        <div className="max-w-prose space-y-2.5 px-3 pb-3 text-[13px] text-muted-foreground">
           {item.evidence && (
             <div>
-              <p className="text-xs text-muted-foreground">Resume shows</p>
+              <p className={cn("text-xs font-medium", tone)}>Resume shows</p>
               <p>{item.evidence}</p>
             </div>
           )}
           <div>
-            <p className="text-xs text-muted-foreground">How to talk about it</p>
+            <p className={cn("text-xs font-medium", tone)}>How to talk about it</p>
             <p>{item.suggestion}</p>
           </div>
         </div>
