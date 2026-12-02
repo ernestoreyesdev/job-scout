@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown, ExternalLink, Minus, ThumbsDown, ThumbsUp, Trash2 } from "lucide-react";
+import { Check, ChevronDown, ExternalLink, Minus, ThumbsDown, ThumbsUp, Trash2, X, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 
 import { analyzeGaps, deleteApplication, updateApplication } from "@/app/actions";
@@ -25,10 +25,13 @@ import { cn } from "@/lib/utils";
 
 const PERIODS = { year: "yr", month: "mo", week: "wk", day: "day", hour: "hr" } as const;
 
+const GOOD_TONE = "text-emerald-800 dark:text-emerald-300";
+const WEAK_TONE = "text-amber-800 dark:text-amber-300";
+const GAP_TONE = "text-rose-800 dark:text-rose-300";
 const GAP_SECTIONS = [
-  ["covered", "Covered"],
-  ["weak", "Weak"],
-  ["missing", "Missing"],
+  { key: "covered", title: "Covered", Icon: Check, tone: GOOD_TONE, panel: "bg-emerald-500/10" },
+  { key: "weak", title: "Weak", Icon: Minus, tone: WEAK_TONE, panel: "bg-amber-500/10" },
+  { key: "missing", title: "Missing", Icon: X, tone: GAP_TONE, panel: "bg-rose-500/10" },
 ] as const;
 
 /** Stack items shown as chips before the rest collapse into "+N". */
@@ -259,7 +262,7 @@ export function JobRow({
                 </ol>
               </section>
             )}
-            {(job.strengths.length > 0 || job.gaps.length > 0) && (
+            {!job.gap_analysis && (job.strengths.length > 0 || job.gaps.length > 0) && (
               <div className="grid items-start gap-3 sm:grid-cols-2">
                 {job.strengths.length > 0 && <FitList title="Strengths" items={job.strengths} good />}
                 {job.gaps.length > 0 && <FitList title="Gaps" items={job.gaps} good={false} />}
@@ -268,9 +271,9 @@ export function JobRow({
             {job.gap_analysis && (
               <section>
                 <p className={SECTION_LABEL}>Gap analysis</p>
-                <div className="mt-1.5 grid gap-3 text-sm sm:grid-cols-3">
-                  {GAP_SECTIONS.map(([key, title]) => (
-                    <GapList key={key} title={title} items={job.gap_analysis![key]} />
+                <div className="mt-1.5 space-y-2">
+                  {GAP_SECTIONS.map(({ key, ...look }) => (
+                    <GapList key={key} items={job.gap_analysis![key]} {...look} />
                   ))}
                 </div>
               </section>
@@ -286,6 +289,7 @@ export function JobRow({
                   autoFocus={!job.notes}
                   onBlur={(event) => {
                     if (event.target.value !== (job.notes ?? "")) save("notes", event.target.value);
+                    if (!event.target.value) setNoteOpen(false);
                   }}
                 />
               </section>
@@ -350,22 +354,41 @@ function postingFacts(posting: TrackedJob["posting"]): string[] {
   return facts;
 }
 
-/** One gap analysis column: each requirement, what the resume shows for it, and how to talk about it. */
-function GapList({ title, items }: { title: string; items: GapItem[] }) {
+/** One gap analysis group on a tinted panel, folded to its title and count until opened. */
+function GapList({
+  title,
+  items,
+  Icon,
+  tone,
+  panel,
+}: {
+  title: string;
+  items: GapItem[];
+  Icon: LucideIcon;
+  tone: string;
+  panel: string;
+}) {
+  const [open, setOpen] = useState(false);
   return (
-    <div>
-      <p className="font-medium">
+    <div className={cn("rounded-lg px-3 py-2 text-sm", panel)}>
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        disabled={items.length === 0}
+        aria-expanded={open}
+        className={cn("flex w-full items-center gap-2 text-xs font-medium", tone)}
+      >
+        <Icon className="size-3.5 shrink-0" aria-hidden />
         {title} ({items.length})
-      </p>
-      <ul className="mt-1 space-y-2">
-        {items.map((item) => (
-          <li key={item.requirement}>
-            <p>{item.requirement}</p>
-            {item.evidence && <p className="text-xs text-muted-foreground">Resume: {item.evidence}</p>}
-            <p className="text-xs text-muted-foreground">{item.suggestion}</p>
-          </li>
-        ))}
-      </ul>
+        {items.length > 0 && <ChevronDown className={cn("ml-auto size-3.5 transition-transform", open && "rotate-180")} aria-hidden />}
+      </button>
+      {open && (
+        <ul className="mt-1.5">
+          {items.map((item) => (
+            <GapRow key={item.requirement} item={item} />
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -448,7 +471,7 @@ function stepLook(status: ApplicationStatusRow): { dot: string; text: string } {
 function FitList({ title, items, good }: { title: string; items: string[]; good: boolean }) {
   const [all, setAll] = useState(false);
   const Icon = good ? Check : Minus;
-  const tone = good ? "text-emerald-800 dark:text-emerald-300" : "text-rose-800 dark:text-rose-300";
+  const tone = good ? GOOD_TONE : GAP_TONE;
   return (
     <div className={cn("rounded-lg px-3 py-2.5 text-sm", good ? "bg-emerald-500/10" : "bg-rose-500/10")}>
       <p className={cn("text-xs font-medium", tone)}>{title}</p>
@@ -472,4 +495,39 @@ function FitList({ title, items, good }: { title: string; items: string[]; good:
 /** A location with the US country name dropped from each part and repeated parts removed. */
 function tidyLocation(location: string): string {
   return [...new Set(location.split(";").map((part) => shortLocation(part.trim())))].join("; ");
+}
+
+/** One requirement on a line, opening to what the resume shows and how to talk about it. */
+function GapRow({ item }: { item: GapItem }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="flex w-full items-start gap-2 py-1 text-left"
+      >
+        <span className="flex-1">{item.requirement}</span>
+        <ChevronDown
+          className={cn("mt-0.5 size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")}
+          aria-hidden
+        />
+      </button>
+      {open && (
+        <div className="space-y-1.5 pb-2 text-[13px]">
+          {item.evidence && (
+            <div>
+              <p className="text-xs text-muted-foreground">Resume shows</p>
+              <p>{item.evidence}</p>
+            </div>
+          )}
+          <div>
+            <p className="text-xs text-muted-foreground">How to talk about it</p>
+            <p>{item.suggestion}</p>
+          </div>
+        </div>
+      )}
+    </li>
+  );
 }
