@@ -222,7 +222,12 @@ export function JobRow({
         </p>
         {chips.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5">{chips}</div>}
         {job.fit_summary && (
-          <p className={cn("mt-2 text-sm text-muted-foreground", !expanded && "line-clamp-2")}>{job.fit_summary}</p>
+          <p
+            className={cn("mt-2 text-[13px] text-muted-foreground", expanded ? "line-clamp-4" : "line-clamp-2")}
+            title={job.fit_summary}
+          >
+            {job.fit_summary}
+          </p>
         )}
         <button
           type="button"
@@ -255,7 +260,7 @@ export function JobRow({
               </section>
             )}
             {(job.strengths.length > 0 || job.gaps.length > 0) && (
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid items-start gap-3 sm:grid-cols-2">
                 {job.strengths.length > 0 && <FitList title="Strengths" items={job.strengths} good />}
                 {job.gaps.length > 0 && <FitList title="Gaps" items={job.gaps} good={false} />}
               </div>
@@ -445,7 +450,7 @@ function FitList({ title, items, good }: { title: string; items: string[]; good:
   const Icon = good ? Check : Minus;
   const tone = good ? "text-emerald-800 dark:text-emerald-300" : "text-amber-800 dark:text-amber-300";
   return (
-    <div className={cn("rounded-lg px-3 py-2.5 text-sm", good ? "bg-emerald-50 dark:bg-emerald-950/60" : "bg-amber-50 dark:bg-amber-950/60")}>
+    <div className={cn("rounded-lg px-3 py-2.5 text-sm", good ? "bg-emerald-500/10" : "bg-amber-500/10")}>
       <p className={cn("text-xs font-medium", tone)}>{title}</p>
       <ul className="mt-1.5 space-y-1">
         {(all ? items : items.slice(0, PANEL_ITEMS)).map((item) => (
