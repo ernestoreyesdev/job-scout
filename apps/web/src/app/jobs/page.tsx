@@ -52,11 +52,6 @@ async function JobsData({ searchParams }: Pick<PageProps<"/jobs">, "searchParams
     <section className="mt-8">
       <PageReady />
       <AddJob />
-      {rescoreRun && (
-        <div className="mb-6">
-          <RunStatus run={rescoreRun} />
-        </div>
-      )}
       {companies.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           No jobs yet. Change a job&apos;s status or mark it good on the Tracker and it shows up here.
@@ -71,7 +66,7 @@ async function JobsData({ searchParams }: Pick<PageProps<"/jobs">, "searchParams
             statuses={APPLICATION_STATUSES.filter((status) => status !== "new")}
             sorts={JOB_SORTS}
           />
-          {stale > 0 && <RescoreButton count={stale} scope="jobs" />}
+          {rescoreRun ? <RunStatus run={rescoreRun} /> : stale > 0 && <RescoreButton count={stale} scope="jobs" />}
           {jobs.total === 0 && <p className="mt-4 text-sm text-muted-foreground">No jobs match these filters.</p>}
           <div className="mt-3">
             <JobsTable jobs={jobs.items} showNotes onTracker={false} currentResumeId={resume?.id ?? null} />

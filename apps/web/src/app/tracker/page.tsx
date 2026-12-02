@@ -64,6 +64,7 @@ async function TrackerData({ searchParams }: Pick<PageProps<"/tracker">, "search
     resumeLoad.then((loaded) => (loaded && view === "tracker" ? repository.countStaleJobs(loaded.id, "tracker") : 0)),
   ]);
   const banner = latest?.kind === "rescore" && rescoreScope(latest) === "jobs" ? null : latest;
+  const offerRescore = !query.rated && stale > 0 && !(banner?.kind === "rescore" && banner.status !== "done");
 
   return (
     <>
@@ -121,7 +122,7 @@ async function TrackerData({ searchParams }: Pick<PageProps<"/tracker">, "search
               sorts={query.rated ? JOB_SORTS : undefined}
               actions={!query.rated && <ClearTracker count={trackerTotal} />}
             />
-            {!query.rated && stale > 0 && <RescoreButton count={stale} scope="tracker" />}
+            {offerRescore && <RescoreButton count={stale} scope="tracker" />}
             {jobs.total === 0 && <p className="mt-4 text-sm text-muted-foreground">No jobs match these filters.</p>}
             <div className="mt-3">
               <JobsTable
