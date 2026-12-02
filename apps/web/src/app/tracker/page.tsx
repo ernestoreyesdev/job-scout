@@ -119,15 +119,9 @@ async function TrackerData({ searchParams }: Pick<PageProps<"/tracker">, "search
               companies={companies}
               total={jobs.total}
               sorts={query.rated ? JOB_SORTS : undefined}
-              actions={
-                !query.rated && (
-                  <>
-                    {stale > 0 && <RescoreButton count={stale} scope="tracker" />}
-                    <ClearTracker count={trackerTotal} />
-                  </>
-                )
-              }
+              actions={!query.rated && <ClearTracker count={trackerTotal} />}
             />
+            {!query.rated && stale > 0 && <RescoreButton count={stale} scope="tracker" />}
             {jobs.total === 0 && <p className="mt-4 text-sm text-muted-foreground">No jobs match these filters.</p>}
             <div className="mt-3">
               <JobsTable

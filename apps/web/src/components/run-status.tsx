@@ -12,9 +12,10 @@ import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
 
 const REFRESH_MS = 3000;
+export const WORKING_TONE = "bg-sky-50 text-sky-900 dark:bg-sky-950 dark:text-sky-100";
 const STATUS_LOOK: Record<RunStatusRow, { Icon: LucideIcon; tone: string }> = {
-  queued: { Icon: LoaderCircle, tone: "bg-sky-50 text-sky-900 dark:bg-sky-950 dark:text-sky-100" },
-  running: { Icon: LoaderCircle, tone: "bg-sky-50 text-sky-900 dark:bg-sky-950 dark:text-sky-100" },
+  queued: { Icon: LoaderCircle, tone: WORKING_TONE },
+  running: { Icon: LoaderCircle, tone: WORKING_TONE },
   done: { Icon: CircleCheck, tone: "bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100" },
   failed: { Icon: CircleAlert, tone: "border border-destructive/30 bg-destructive/5" },
   stopped: { Icon: CircleStop, tone: "bg-muted text-foreground" },
