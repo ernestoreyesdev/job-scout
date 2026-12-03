@@ -15,11 +15,13 @@ export function JobsTable({
   showNotes,
   onTracker,
   currentResumeId,
+  resumeUploadedAt,
 }: {
   jobs: TrackedJob[];
   showNotes: boolean;
   onTracker: boolean;
   currentResumeId: string | null;
+  resumeUploadedAt: string | null;
 }) {
   const [moved, setMoved] = useState<{ title: string; to: "jobs" | "rated" } | null>(null);
 
@@ -46,6 +48,7 @@ export function JobsTable({
             showNotes={showNotes}
             onLeftTracker={onTracker ? (to) => setMoved({ title: job.posting.title, to }) : undefined}
             currentResumeId={currentResumeId}
+            resumeUploadedAt={resumeUploadedAt}
           />
         ))}
       </ul>

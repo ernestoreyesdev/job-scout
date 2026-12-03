@@ -69,7 +69,13 @@ async function JobsData({ searchParams }: Pick<PageProps<"/jobs">, "searchParams
           {rescoreRun ? <RunStatus run={rescoreRun} /> : stale > 0 && <RescoreButton count={stale} scope="jobs" />}
           {jobs.total === 0 && <p className="mt-4 text-sm text-muted-foreground">No jobs match these filters.</p>}
           <div className="mt-3">
-            <JobsTable jobs={jobs.items} showNotes onTracker={false} currentResumeId={resume?.id ?? null} />
+            <JobsTable
+              jobs={jobs.items}
+              showNotes
+              onTracker={false}
+              currentResumeId={resume?.id ?? null}
+              resumeUploadedAt={resume?.created_at ?? null}
+            />
           </div>
           <Pager
             basePath="/jobs"

@@ -130,6 +130,7 @@ async function TrackerData({ searchParams }: Pick<PageProps<"/tracker">, "search
                 showNotes={false}
                 onTracker={!query.rated}
                 currentResumeId={resume?.id ?? null}
+                resumeUploadedAt={resume?.created_at ?? null}
               />
             </div>
             <Pager

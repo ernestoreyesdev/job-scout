@@ -57,19 +57,22 @@ const WARNING_CHIP =
 /**
  * One tracked job as a card with its score, facts, fit summary, status and actions. Thumbs up or down rates the fit,
  * and clicking the active one clears it. `onLeftTracker` runs when a save takes the job off the Tracker, saying where
- * it went: to Rated when it's still new, and to Jobs otherwise. `readOnly` shows the job without its actions.
+ * it went: to Rated when it's still new, and to Jobs otherwise. `readOnly` shows the job without its actions. A gap
+ * analysis made before `resumeUploadedAt` is tagged as made with an older resume.
  */
 export function JobRow({
   job,
   showNotes,
   onLeftTracker,
   currentResumeId,
+  resumeUploadedAt = null,
   readOnly = false,
 }: {
   job: TrackedJob;
   showNotes: boolean;
   onLeftTracker?: (to: "jobs" | "rated") => void;
   currentResumeId: string | null;
+  resumeUploadedAt?: string | null;
   readOnly?: boolean;
 }) {
   const { run, pending, error } = useAction();
@@ -78,6 +81,10 @@ export function JobRow({
   const notesShown = showNotes && (noteOpen || Boolean(job.notes));
   const { openDays, reposted, duplicateOf } = job.signals;
   const staleResume = currentResumeId !== null && job.fit_score !== null && job.resume_id !== currentResumeId;
+  const staleGaps =
+    job.gap_analyzed_at !== null &&
+    resumeUploadedAt !== null &&
+    new Date(job.gap_analyzed_at) < new Date(resumeUploadedAt);
   const closedOn = job.posting.closed_at ? ISO_DAY.format(new Date(job.posting.closed_at)) : null;
   const timeline = job.events.map((event) => ({
     status: event.status,
@@ -126,6 +133,11 @@ export function JobRow({
     staleResume && (
       <span key="chip:stale" className={WARNING_CHIP}>
         Scored with an older resume
+      </span>
+    ),
+    staleGaps && (
+      <span key="chip:staleGaps" className={WARNING_CHIP}>
+        Analyzed with an older resume
       </span>
     ),
     duplicateOf && (
@@ -301,11 +313,9 @@ export function JobRow({
                     Add note
                   </Button>
                 )}
-                {!job.gap_analysis && (
-                  <Button variant="outline" size="sm" onClick={analyze} disabled={pending}>
-                    {pending ? "Analyzing…" : "Analyze gaps"}
-                  </Button>
-                )}
+                <Button variant="outline" size="sm" onClick={analyze} disabled={pending}>
+                  {pending ? "Analyzing…" : job.gap_analysis ? "Analyze again" : "Analyze gaps"}
+                </Button>
                 {showNotes && <EditJob id={job.id} />}
                 <div className="ml-auto">{rating}</div>
               </div>
