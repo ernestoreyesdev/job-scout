@@ -45,7 +45,7 @@ export function JobListFilters({
 
   return (
     <div className="grid gap-2 rounded-xl border bg-card p-3 text-sm shadow-xs sm:flex sm:flex-wrap sm:items-center">
-      <form method="get" action={basePath} className="grid grid-cols-2 items-center gap-2 sm:flex sm:flex-1 sm:flex-wrap">
+      <form key={new URLSearchParams(query.params).toString()} method="get" action={basePath} className="grid grid-cols-2 items-center gap-2 sm:flex sm:flex-1 sm:flex-wrap">
         {query.rated && <input type="hidden" name="view" value="rated" />}
         <span className="col-span-2 pl-1 font-medium sm:mr-auto">
           {total} {total === 1 ? "job" : "jobs"}
