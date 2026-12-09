@@ -251,11 +251,18 @@ class JobHeading(BaseModel):
     company: str | None = Field(description="The hiring company's name as the text states it; null when not stated.")
 
 
+class RejectionSignals(BaseModel):
+    tools: list[str] = Field(description="Tools or skills the issue names that a posting's tech stack can list, such as 'Kubernetes'.")
+    min_years: int | None = Field(description="Years of experience asked for at or above which a posting fits the issue; null when it isn't about years.")
+    title_words: list[str] = Field(description="Words in a job title that point to the issue, such as 'Staff'.")
+
+
 class RejectionPattern(BaseModel):
     pattern: str = Field(description="One fit theme shared by several rejected jobs, in no more than 10 words, without listing examples.")
     jobs: list[int] = Field(description="Numbers of the listed rejected jobs that show it.")
     suggestion: str = Field(description="One concrete change to the resume or to which jobs to apply to, in one short sentence.")
     keeps: int | None = Field(description="Number of the current issue this keeps; null for a new one.")
+    signals: RejectionSignals = Field(description="What in a new posting shows this issue; all empty when nothing can.")
 
 
 class RejectionPatterns(BaseModel):

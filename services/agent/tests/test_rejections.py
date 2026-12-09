@@ -2,7 +2,7 @@ from typing import Any
 
 from app.agents.rejections.agent import find_patterns
 from app.agents.rejections.prompts import days_to_rejection, patterns_message, rejected_line
-from app.agents.schemas import RejectionPattern, RejectionPatterns
+from app.agents.schemas import RejectionPattern, RejectionPatterns, RejectionSignals
 from tests.fakes import FakeParse, claude
 from tests.test_lessons import FACTS
 
@@ -11,6 +11,10 @@ EVENTS = [
     {"status": "applied", "changed_at": "2026-11-14T09:00:00+00:00"},
     {"status": "rejected", "changed_at": "2026-11-23T10:00:00+00:00"},
 ]
+
+
+NO_SIGNALS = RejectionSignals(tools=[], min_years=None, title_words=[])
+EMPTY = NO_SIGNALS.model_dump()
 
 
 def rejected_job(title: str, **fields: Any) -> dict[str, Any]:
@@ -45,8 +49,8 @@ def test_patterns_name_their_jobs_and_drop_themes_with_too_few():
     rejected = [rejected_job(title) for title in ("A", "B", "C", "D")]
     found = RejectionPatterns(
         patterns=[
-            RejectionPattern(pattern="Senior roles asking for AWS", jobs=[1, 2, 4, 4], suggestion="Add AWS work.", keeps=None),
-            RejectionPattern(pattern="Too few", jobs=[1, 2, 9], suggestion="Ignore.", keeps=None),
+            RejectionPattern(pattern="Senior roles asking for AWS", jobs=[1, 2, 4, 4], suggestion="Add AWS work.", keeps=None, signals=NO_SIGNALS),
+            RejectionPattern(pattern="Too few", jobs=[1, 2, 9], suggestion="Ignore.", keeps=None, signals=NO_SIGNALS),
         ]
     )
     messages = FakeParse(found)
@@ -55,21 +59,27 @@ def test_patterns_name_their_jobs_and_drop_themes_with_too_few():
 
     assert result == {
         "patterns": [
-            {"pattern": "Senior roles asking for AWS", "jobs": ["A at Acme", "B at Acme", "D at Acme"], "suggestion": "Add AWS work."}
+            {
+                "pattern": "Senior roles asking for AWS",
+                "jobs": ["A at Acme", "B at Acme", "D at Acme"],
+                "suggestion": "Add AWS work.",
+                "signals": EMPTY,
+            }
         ]
     }
     [call] = messages.calls
     assert call["model"] == "claude-haiku-5-5"
 
 
-def test_a_kept_issue_keeps_its_wording_once_and_an_unknown_number_reads_as_new():
+def test_a_kept_issue_keeps_its_wording_once_takes_the_new_signals_and_an_unknown_number_reads_as_new():
+    aws = RejectionSignals(tools=["AWS"], min_years=5, title_words=["Senior"])
     rejected = [rejected_job(title) for title in ("A", "B", "C")]
     current = [{"pattern": "No AWS shown", "jobs": ["A at Acme"], "suggestion": "Add AWS work."}]
     found = RejectionPatterns(
         patterns=[
-            RejectionPattern(pattern="AWS experience missing", jobs=[1, 2, 3], suggestion="Show AWS.", keeps=1),
-            RejectionPattern(pattern="AWS again", jobs=[1, 2, 3], suggestion="Repeat.", keeps=1),
-            RejectionPattern(pattern="Too senior", jobs=[1, 2, 3], suggestion="Aim lower.", keeps=7),
+            RejectionPattern(pattern="AWS experience missing", jobs=[1, 2, 3], suggestion="Show AWS.", keeps=1, signals=aws),
+            RejectionPattern(pattern="AWS again", jobs=[1, 2, 3], suggestion="Repeat.", keeps=1, signals=NO_SIGNALS),
+            RejectionPattern(pattern="Too senior", jobs=[1, 2, 3], suggestion="Aim lower.", keeps=7, signals=NO_SIGNALS),
         ]
     )
 
@@ -77,8 +87,8 @@ def test_a_kept_issue_keeps_its_wording_once_and_an_unknown_number_reads_as_new(
 
     jobs = ["A at Acme", "B at Acme", "C at Acme"]
     assert result["patterns"] == [
-        {"pattern": "No AWS shown", "jobs": jobs, "suggestion": "Add AWS work."},
-        {"pattern": "AWS again", "jobs": jobs, "suggestion": "Repeat."},
-        {"pattern": "Too senior", "jobs": jobs, "suggestion": "Aim lower."},
+        {"pattern": "No AWS shown", "jobs": jobs, "suggestion": "Add AWS work.", "signals": aws.model_dump()},
+        {"pattern": "AWS again", "jobs": jobs, "suggestion": "Repeat.", "signals": EMPTY},
+        {"pattern": "Too senior", "jobs": jobs, "suggestion": "Aim lower.", "signals": EMPTY},
     ]
 

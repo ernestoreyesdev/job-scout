@@ -42,7 +42,7 @@ def find_patterns(
     """
     One call for the themes shared by MIN_PATTERN_JOBS or more rejected jobs, each with the jobs that show it named
     as "Title at Company". Themes with fewer jobs, after dropping numbers that match no job, are left out. A theme that
-    keeps a current issue takes that issue's wording and suggestion, once per issue.
+    keeps a current issue takes that issue's wording and suggestion, once per issue, and the new signals.
     """
     found = parse(
         client,
@@ -66,5 +66,5 @@ def find_patterns(
         if pattern.keeps is not None and 1 <= pattern.keeps <= len(current) and pattern.keeps not in kept:
             kept.add(pattern.keeps)
             text, suggestion = current[pattern.keeps - 1]["pattern"], current[pattern.keeps - 1]["suggestion"]
-        patterns.append({"pattern": text, "jobs": names, "suggestion": suggestion})
+        patterns.append({"pattern": text, "jobs": names, "suggestion": suggestion, "signals": pattern.signals.model_dump()})
     return {"patterns": patterns}
