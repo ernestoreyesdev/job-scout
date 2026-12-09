@@ -32,6 +32,8 @@ from app.agents.orchestrator import (
     run_search as orchestrate_search,
     with_edits,
 )
+from app.agents.rejections.agent import RejectionError, find_patterns, pattern_jobs
+from app.agents.rejections.prompts import MIN_PATTERN_JOBS
 from app.agents.schemas import (
     MAX_DESCRIPTION_LENGTH,
     AnthropicKeyRequest,
@@ -718,3 +720,31 @@ def job_link(url: str) -> str:
 
 def tracking(parameter: str) -> bool:
     return parameter.lower().startswith("utm_") or parameter.lower() in TRACKING_PARAMETERS
+
+
+@app.post("/me/rejections/patterns")
+def post_rejection_patterns(user: User, settings: Config) -> dict[str, Any]:
+    import anthropic
+
+    db = user_db(settings, user.access_token)
+    rejected, progressed = pattern_jobs(db)
+    if len(rejected) < MIN_PATTERN_JOBS:
+        raise HTTPException(400, f"Mark at least {MIN_PATTERN_JOBS} jobs rejected first.")
+    service = service_db(settings)
+    api_key = anthropic_key(service, user.id, settings)
+    if not api_key:
+        raise HTTPException(400, missing_key(settings))
+    calls = CallLog()
+    try:
+        patterns = find_patterns(RecordingClient(make_client(api_key), calls), settings.analysis_model, rejected, progressed)
+    except (RejectionError, anthropic.APIError) as error:
+        raise HTTPException(502, f"Couldn't look for rejection patterns: {error}")
+    finally:
+        usage = calls.usage()
+        calls.save(service)
+    db.insert(
+        "profiles",
+        {"user_id": user.id, "rejection_patterns": patterns, "rejection_patterns_at": datetime.now(UTC).isoformat()},
+        on_conflict="user_id",
+    )
+    return {"rejection_patterns": patterns, "usage": usage.model_dump()}

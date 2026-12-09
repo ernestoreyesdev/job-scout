@@ -753,3 +753,56 @@ def test_a_job_added_anyway_at_a_link_added_by_hand_is_saved_from_its_details(mo
         "https://gc.com/careers",
         "Senior Software Engineer, Platform",
     )
+
+
+class PatternRest(JobRest):
+    """Answers the pattern query with `jobs` and records the profile it saves."""
+
+    def __init__(self, jobs: list[dict[str, Any]]):
+        super().__init__(None)
+        self.jobs = jobs
+
+    def select(self, table: str, params: dict[str, str]) -> list[dict[str, Any]]:
+        return self.jobs if table == "applications" else super().select(table, params)
+
+
+def call_patterns(monkeypatch: pytest.MonkeyPatch, db: PatternRest, **fakes: Any) -> dict[str, Any]:
+    monkeypatch.setattr(main, "user_db", lambda settings, token: db)
+    monkeypatch.setattr(main, "service_db", lambda settings: db)
+    monkeypatch.setattr(main, "decrypt", lambda ciphertext, key: "key")
+    monkeypatch.setattr(main, "make_client", lambda key: None)
+    for name, fake in fakes.items():
+        monkeypatch.setattr(main, name, fake)
+    settings = fake_settings(agent_encryption_key="k", analysis_model="claude-haiku-5-5")
+    return main.post_rejection_patterns(fake_user(id="u", access_token="t"), settings)
+
+
+def test_rejection_patterns_need_three_rejected_jobs_before_calling_claude(monkeypatch: pytest.MonkeyPatch):
+    def find(*args: Any) -> dict[str, Any]:
+        raise AssertionError("Claude was called")
+
+    db = PatternRest([{"status": "rejected"}, {"status": "rejected"}, {"status": "interviewing"}])
+
+    with pytest.raises(HTTPException) as refused:
+        call_patterns(monkeypatch, db, find_patterns=find)
+
+    assert refused.value.status_code == 400 and "3" in refused.value.detail
+
+
+def test_rejection_patterns_are_saved_on_the_profile(monkeypatch: pytest.MonkeyPatch):
+    patterns = {"patterns": [{"pattern": "AWS roles", "jobs": ["A at Acme"], "suggestion": "Add AWS."}]}
+    db = PatternRest([{"status": "rejected"}] * 3 + [{"status": "offer"}])
+    groups: list[tuple[int, int]] = []
+
+    def find(client: Any, model: str, rejected: list[Any], progressed: list[Any]) -> dict[str, Any]:
+        groups.append((len(rejected), len(progressed)))
+        return patterns
+
+    result = call_patterns(monkeypatch, db, find_patterns=find)
+
+    assert groups == [(3, 1)]
+    assert result["rejection_patterns"] == patterns
+    [(table, row)] = db.inserts
+    assert table == "profiles" and row["user_id"] == "u"
+    assert row["rejection_patterns"] == patterns and row["rejection_patterns_at"]
+

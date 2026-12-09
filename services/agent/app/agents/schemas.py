@@ -249,3 +249,13 @@ class LessonUpdate(BaseModel):
 class JobHeading(BaseModel):
     title: str | None = Field(description="The job's title as the text states it, e.g. 'Senior Backend Engineer'; null when not stated.")
     company: str | None = Field(description="The hiring company's name as the text states it; null when not stated.")
+
+
+class RejectionPattern(BaseModel):
+    pattern: str = Field(description="One theme shared by several rejected jobs, in a short sentence.")
+    jobs: list[int] = Field(description="Numbers of the listed rejected jobs that show it.")
+    suggestion: str = Field(description="One concrete change to the resume or to which jobs to apply to.")
+
+
+class RejectionPatterns(BaseModel):
+    patterns: list[RejectionPattern] = Field(description="Every theme with enough rejected jobs behind it; empty when none.")

@@ -37,7 +37,11 @@ def job_line(job: dict[str, Any]) -> str:
     signals = [f"rated {job['fit_label']}"] if job.get("fit_label") else []
     if job.get("status") in WANTED_STATUSES:
         signals.append(job["status"])
-    posting = job["posting"]
+    return f"{', '.join(signals)}: " + posting_facts(job["posting"])
+
+
+def posting_facts(posting: dict[str, Any]) -> str:
+    """'Backend Engineer | Acme | Remote (remote) | 5+ years | Python, AWS | 150000-190000 USD a year'."""
     place = " ".join(part for part in (posting["location"], f"({posting['workplace_type']})" if posting["workplace_type"] else None) if part)
     years = f"{posting['years_experience']}+ years" if posting["years_experience"] is not None else None
     stack = ", ".join(posting["tech_stack"] or ()) or None
@@ -48,4 +52,4 @@ def job_line(job: dict[str, Any]) -> str:
     clearance = f"clearance: {posting['clearance']}" if posting["clearance"] else None
     visa = f"visa sponsorship: {posting['visa_sponsorship']}" if posting["visa_sponsorship"] else None
     facts = (posting["title"], posting["company"], place, years, stack, pay, clearance, visa)
-    return f"{', '.join(signals)}: " + " | ".join(part for part in facts if part)
+    return " | ".join(part for part in facts if part)
