@@ -121,6 +121,7 @@ export type FunnelJob = {
 export type FunnelRow = {
   label: string;
   reached: Record<(typeof FUNNEL_STAGES)[number], number>;
+  rejected: number;
   responseRate: number | null;
 };
 
@@ -137,7 +138,8 @@ function furthestStage(job: FunnelJob): number {
 /**
  * How many jobs reached each stage, overall and grouped by `group`. Reaching a stage counts every stage before it,
  * so a job that reached an offer also counts as applied and interviewing. The response rate is interviewing or further over
- * applied. Groups with no applications are left out.
+ * applied. Rejected counts applied jobs whose current status, the first of their statuses, is rejected. Groups with no
+ * applications are left out.
  */
 export function funnel(jobs: FunnelJob[], group?: (job: FunnelJob) => string): FunnelRow[] {
   const groups = new Map<string, FunnelJob[]>();
@@ -153,7 +155,8 @@ export function funnel(jobs: FunnelJob[], group?: (job: FunnelJob) => string): F
       const reached = Object.fromEntries(
         FUNNEL_STAGES.map((stage, index) => [stage, furthest.filter((value) => value >= index).length]),
       ) as FunnelRow["reached"];
-      return { label, reached, responseRate: reached.applied ? reached.interviewing / reached.applied : null };
+      const rejected = members.filter((job, index) => furthest[index] >= 0 && job.statuses[0] === "rejected").length;
+      return { label, reached, rejected, responseRate: reached.applied ? reached.interviewing / reached.applied : null };
     })
     .filter((row) => row.reached.applied > 0)
     .sort((a, b) => b.reached.applied - a.reached.applied);

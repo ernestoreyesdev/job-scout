@@ -81,6 +81,16 @@ describe("funnel", () => {
     expect(row.responseRate).toBe(0.5);
   });
 
+  it("counts applied jobs rejected now, not ones moved on after a rejection", () => {
+    const [row] = funnel([
+      { statuses: ["rejected", "interviewing", "applied"], source: "lever", resume: "a", addedBy: "search" },
+      { statuses: ["interviewing", "rejected", "applied"], source: "lever", resume: "a", addedBy: "search" },
+      { statuses: ["applied"], source: "lever", resume: "a", addedBy: "search" },
+    ]);
+
+    expect(row.rejected).toBe(1);
+  });
+
   it("leaves out groups with no applications", () => {
     const rows = funnel(
       [

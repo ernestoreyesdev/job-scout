@@ -80,6 +80,7 @@ async function InsightsData() {
       </dl>
 
       <SectionCard
+        collapsible
         title="Scoring accuracy"
         description="From the jobs you marked with thumbs up or down. Precision is how often a job at or above the cut is one you marked good; recall is how many of your good jobs reached it."
       >
@@ -97,6 +98,7 @@ async function InsightsData() {
       </SectionCard>
 
       <SectionCard
+        collapsible
         title="What Job Scout has learned"
         description="Scoring weighs these preferences, learned from your ratings and applications. Ones you write count as firm rules."
       >
@@ -104,6 +106,7 @@ async function InsightsData() {
       </SectionCard>
 
       <SectionCard
+        collapsible
         title="Applications"
         description="How far your applications got, from the status history on Jobs. A job counts for every stage up to the furthest it reached."
       >
@@ -119,14 +122,14 @@ async function InsightsData() {
         )}
       </SectionCard>
 
-      <SectionCard title="Possible ghost jobs" description={`Postings still listed ${GHOST_JOB_DAYS}+ days after they went up.`}>
+      <SectionCard collapsible title="Possible ghost jobs" description={`Postings still listed ${GHOST_JOB_DAYS}+ days after they went up.`}>
         <p className="text-3xl font-semibold tabular-nums">{aging}</p>
         <p className="mt-1 text-sm text-muted-foreground">
           {aging === 1 ? "job is" : "jobs are"} flagged on the Tracker and Jobs, along with reposted ones.
         </p>
       </SectionCard>
 
-      <SectionCard title="Where your jobs come from" description="Every job scored for you, by the system it came from.">
+      <SectionCard collapsible title="Where your jobs come from" description="Every job scored for you, by the system it came from.">
         {sources.length === 0 ? (
           <p className="text-sm text-muted-foreground">No scored jobs yet.</p>
         ) : (
@@ -162,7 +165,7 @@ async function InsightsData() {
   );
 }
 
-/** The overall funnel as horizontal bars, each stage's width relative to the jobs applied to. */
+/** The overall funnel and the rejected jobs as horizontal bars, each width relative to the jobs applied to. */
 function FunnelBars({ row }: { row: FunnelRow }) {
   const applied = Math.max(1, row.reached.applied);
   return (
@@ -176,11 +179,18 @@ function FunnelBars({ row }: { row: FunnelRow }) {
           <span className="text-right tabular-nums">{row.reached[stage]}</span>
         </li>
       ))}
+      <li className="grid grid-cols-[6.5rem_1fr_2.5rem] items-center gap-3 text-sm">
+        <span className="text-muted-foreground">Rejected</span>
+        <div className="h-2.5 rounded-full bg-muted">
+          <div className="h-2.5 rounded-full bg-rose-500" style={{ width: `${(row.rejected / applied) * 100}%` }} />
+        </div>
+        <span className="text-right tabular-nums">{row.rejected}</span>
+      </li>
     </ul>
   );
 }
 
-/** One funnel table: jobs reaching each stage per row, and the response rate. */
+/** One funnel table: jobs reaching each stage per row, the rejected ones, and the response rate. */
 function FunnelTable({ title, rows }: { title: string; rows: FunnelRow[] }) {
   return (
     <div className="mt-6">
@@ -194,6 +204,7 @@ function FunnelTable({ title, rows }: { title: string; rows: FunnelRow[] }) {
                 {stage}
               </TableHead>
             ))}
+            <TableHead className="text-right">Rejected</TableHead>
             <TableHead className="text-right">Response rate</TableHead>
           </TableRow>
         </TableHeader>
@@ -206,6 +217,7 @@ function FunnelTable({ title, rows }: { title: string; rows: FunnelRow[] }) {
                   {row.reached[stage]}
                 </TableCell>
               ))}
+              <TableCell className="text-right tabular-nums">{row.rejected}</TableCell>
               <TableCell className="text-right tabular-nums">
                 {row.responseRate === null ? "–" : PERCENT.format(row.responseRate)}
               </TableCell>
