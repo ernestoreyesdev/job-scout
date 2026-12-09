@@ -263,11 +263,17 @@ function FunnelTable({ title, rows }: { title: string; rows: FunnelRow[] }) {
 
 /** Headline rejection numbers. */
 function RejectionNumbers({ stats }: { stats: RejectionStats }) {
-  const score = (value: number | null) => (value === null ? "–" : Math.round(value));
   return (
-    <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      <StatTile label="Rejected" value={stats.rejected} note={`${stats.afterInterview} after interviewing`} />
-      <StatTile label="Before an interview" value={stats.beforeInterview} />
+    <dl className="grid gap-3 sm:grid-cols-3">
+      <StatTile
+        label="Rejected"
+        value={stats.rejected}
+        note={
+          stats.afterInterview
+            ? `${stats.beforeInterview} before an interview, ${stats.afterInterview} after`
+            : "All before an interview"
+        }
+      />
       <StatTile
         label="Days to a rejection"
         value={stats.medianDays === null ? "–" : Math.round(stats.medianDays)}
@@ -275,8 +281,11 @@ function RejectionNumbers({ stats }: { stats: RejectionStats }) {
       />
       <StatTile
         label="Average fit score"
-        value={score(stats.averageScoreRejected)}
-        note={`${score(stats.averageScoreProgressed)} for jobs that reached an interview`}
+        value={stats.averageScoreRejected === null ? "–" : Math.round(stats.averageScoreRejected)}
+        note={
+          stats.averageScoreProgressed !== null &&
+          `${Math.round(stats.averageScoreProgressed)} for jobs that reached an interview`
+        }
       />
     </dl>
   );
