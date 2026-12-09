@@ -13,6 +13,7 @@ import type {
   JobSort,
   LessonRow,
   PostingRow,
+  RejectionPattern,
   RejectionPatterns,
   RescoreScope,
   ResumeRow,
@@ -22,6 +23,7 @@ import type {
 import { DAY_MS, GHOST_JOB_DAYS, LESSON_FADE_DAYS, REPOST_DAYS, isSkippedKind } from "./schema";
 import type { FunnelJob, ScoredJob } from "../insights";
 import { jobKey, otherJobOnSameSite } from "../job-key";
+import { matchingIssue, type RejectionIssueMatch } from "../rejection-issue";
 
 /** Most rows an Insights query reads. */
 const MAX_INSIGHT_ROWS = 10_000;
@@ -35,6 +37,7 @@ const TRACKED_JOB_COLUMNS =
 type SignalSources = {
   reposted: Set<string>;
   copies: Map<string, { id: string; status: ApplicationStatusRow; url: string | null }[]>;
+  issues: RejectionPattern[];
   now: number;
 };
 
@@ -45,12 +48,14 @@ type TrackedJobRow = ApplicationRow & {
 
 /**
  * Signals that depend on today's date: days since the posting went up (while it's listed), whether the same
- * company listed the same title before under another posting, and days since the job was marked applied.
+ * company listed the same title before under another posting, and days since the job was marked applied. A new or
+ * saved job also carries the first saved rejection issue it fits, as `matchingIssue` decides.
  */
 export type JobSignals = {
   openDays: number | null;
   reposted: boolean;
   duplicateOf: ApplicationStatusRow | null;
+  rejectionIssue: RejectionIssueMatch | null;
 };
 
 export type TrackedJob = TrackedJobRow & { signals: JobSignals };
@@ -188,7 +193,8 @@ export class JobFinderRepository {
   /**
    * Adds each job's signals: its dates, whether the database says it's a repost, as `reposted_postings` defines it,
    * and the status of another job the user tracks with the same company and title, as `jobKey` compares them, unless
-   * the job is marked not a duplicate or the two links are different jobs on the same site.
+   * the job is marked not a duplicate or the two links are different jobs on the same site, and the rejection issue a
+   * new or saved job fits.
    */
   private async withSignals(jobs: TrackedJobRow[]): Promise<TrackedJob[]> {
     if (!jobs.length) return [];
@@ -198,18 +204,21 @@ export class JobFinderRepository {
 
   /**
    * What signals are read from: the given postings that are reposts, and the user's jobs grouped by `jobKey`, leaving
-   * out jobs marked not a duplicate.
+   * out jobs marked not a duplicate, and the user's saved rejection issues.
    */
   private async signalSources(postingIds: string[]): Promise<SignalSources> {
-    const [{ data: reposts, error }, { data: tracked, error: trackedError }] = await Promise.all([
+    const [{ data: reposts, error }, { data: tracked, error: trackedError }, { data: profile, error: profileError }] =
+      await Promise.all([
       this.client.rpc("reposted_postings", { job_ids: postingIds, days: REPOST_DAYS }),
       this.client
         .from("applications")
         .select("id, status, edited_title, edited_company, posting:postings!inner(company, title, url)")
         .eq("not_duplicate", false),
+      this.client.from("profiles").select("rejection_patterns").maybeSingle(),
     ]);
     if (error) throw error;
     if (trackedError) throw trackedError;
+    if (profileError) throw profileError;
     const copies: SignalSources["copies"] = new Map();
     for (const row of tracked) {
       const key = jobKey(row.edited_company ?? row.posting.company, row.edited_title ?? row.posting.title);
@@ -217,7 +226,12 @@ export class JobFinderRepository {
       group.push({ id: row.id, status: row.status, url: row.posting.url });
       copies.set(key, group);
     }
-    return { reposted: new Set(reposts.map((row) => row.id)), copies, now: Date.now() };
+    return {
+      reposted: new Set(reposts.map((row) => row.id)),
+      copies,
+      issues: profile?.rejection_patterns?.patterns ?? [],
+      now: Date.now(),
+    };
   }
 
   /** Saves a job's changes and returns where it ended up, after the database's Tracker rules moved it. */
@@ -538,7 +552,7 @@ function withEdits(job: TrackedJobRow): TrackedJobRow {
 }
 
 /** A job with its signals, read from `sources`. */
-function withSignal(job: TrackedJobRow, { reposted, copies, now }: SignalSources): TrackedJob {
+function withSignal(job: TrackedJobRow, { reposted, copies, issues, now }: SignalSources): TrackedJob {
   return {
     ...job,
     signals: {
@@ -549,6 +563,7 @@ function withSignal(job: TrackedJobRow, { reposted, copies, now }: SignalSources
         : (copies
             .get(jobKey(job.posting.company, job.posting.title))
             ?.find((copy) => copy.id !== job.id && !otherJobOnSameSite(job.posting.url, copy.url))?.status ?? null),
+      rejectionIssue: job.status === "new" || job.status === "saved" ? matchingIssue(job.posting, issues) : null,
     },
   };
 }

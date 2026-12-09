@@ -1,6 +1,17 @@
 "use client";
 
-import { Check, ChevronDown, ExternalLink, Minus, ThumbsDown, ThumbsUp, Trash2, X, type LucideIcon } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  ExternalLink,
+  Minus,
+  ThumbsDown,
+  ThumbsUp,
+  Trash2,
+  TriangleAlert,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { useState } from "react";
 
 import { analyzeGaps, deleteApplication, updateApplication } from "@/app/actions";
@@ -78,8 +89,9 @@ export function JobRow({
   const { run, pending, error } = useAction();
   const [expanded, setExpanded] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
+  const [issueOpen, setIssueOpen] = useState(false);
   const notesShown = showNotes && (noteOpen || Boolean(job.notes));
-  const { openDays, reposted, duplicateOf } = job.signals;
+  const { openDays, reposted, duplicateOf, rejectionIssue } = job.signals;
   const staleResume = currentResumeId !== null && job.fit_score !== null && job.resume_id !== currentResumeId;
   const staleGaps =
     job.gap_analyzed_at !== null &&
@@ -139,6 +151,19 @@ export function JobRow({
       <span key="chip:staleGaps" className={WARNING_CHIP}>
         Analyzed with an older resume
       </span>
+    ),
+    rejectionIssue && (
+      <button
+        key="chip:rejectionIssue"
+        type="button"
+        className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-xs text-rose-800 dark:bg-rose-950 dark:text-rose-300"
+        title={`Possible issue: ${rejectionIssue.pattern}\nThis job asks for: ${rejectionIssue.matched}`}
+        aria-expanded={issueOpen}
+        onClick={() => setIssueOpen(!issueOpen)}
+      >
+        <TriangleAlert className="size-3" />
+        Matches a rejection issue
+      </button>
     ),
     duplicateOf && (
       <span key="chip:duplicate" className={`${WARNING_CHIP} gap-1.5`} title="You track another job with the same company and title">
@@ -236,6 +261,11 @@ export function JobRow({
             .join(" · ")}
         </p>
         {chips.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5">{chips}</div>}
+        {rejectionIssue && issueOpen && (
+          <p className="mt-1.5 text-xs text-muted-foreground">
+            Possible issue: {rejectionIssue.pattern}. This job asks for: {rejectionIssue.matched}.
+          </p>
+        )}
         {job.fit_summary && (
           <p
             className={cn("mt-2 text-[13px] text-muted-foreground", expanded ? "line-clamp-4" : "line-clamp-2")}

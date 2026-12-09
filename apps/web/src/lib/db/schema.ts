@@ -513,7 +513,10 @@ export function isSkippedKind(kind: CompanyKindRow | null): boolean {
   return kind !== null && SKIPPED_COMPANY_KINDS.includes(kind);
 }
 
-export type RejectionPattern = { pattern: string; jobs: string[]; suggestion: string };
+/** What in a posting shows a rejection issue; issues saved before signals existed have none. */
+export type RejectionSignals = { tools: string[]; min_years: number | null; title_words: string[] };
+
+export type RejectionPattern = { pattern: string; jobs: string[]; suggestion: string; signals?: RejectionSignals };
 
 /** Themes shared by several rejected applications, each naming its jobs as "Title at Company". */
 export type RejectionPatterns = { patterns: RejectionPattern[] };
