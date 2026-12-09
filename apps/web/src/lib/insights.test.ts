@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { accuracyByCut, funnel, runCost, statsBySource, summarizeCosts } from "@/lib/insights";
+import { accuracyByCut, funnel, rejectionStats, runCost, statsBySource, summarizeCosts } from "@/lib/insights";
 
 describe("accuracyByCut", () => {
   it("counts each marked job against every cut and skips unmarked or unscored ones", () => {
@@ -69,12 +69,14 @@ describe("costs", () => {
   });
 });
 
+const NO_OUTCOME = { fitScore: null, appliedAt: null, rejectedAt: null };
+
 describe("funnel", () => {
   it("counts every stage up to the furthest one reached", () => {
     const [row] = funnel([
-      { statuses: ["new", "applied", "interviewing", "rejected"], source: "lever", resume: "a", addedBy: "search" },
-      { statuses: ["applied"], source: "lever", resume: "a", addedBy: "search" },
-      { statuses: ["saved"], source: "lever", resume: "a", addedBy: "search" },
+      { statuses: ["new", "applied", "interviewing", "rejected"], source: "lever", resume: "a", addedBy: "search", ...NO_OUTCOME },
+      { statuses: ["applied"], source: "lever", resume: "a", addedBy: "search", ...NO_OUTCOME },
+      { statuses: ["saved"], source: "lever", resume: "a", addedBy: "search", ...NO_OUTCOME },
     ]);
 
     expect(row.reached).toEqual({ applied: 2, interviewing: 1, offer: 0 });
@@ -83,9 +85,9 @@ describe("funnel", () => {
 
   it("counts applied jobs rejected now, not ones moved on after a rejection", () => {
     const [row] = funnel([
-      { statuses: ["rejected", "interviewing", "applied"], source: "lever", resume: "a", addedBy: "search" },
-      { statuses: ["interviewing", "rejected", "applied"], source: "lever", resume: "a", addedBy: "search" },
-      { statuses: ["applied"], source: "lever", resume: "a", addedBy: "search" },
+      { statuses: ["rejected", "interviewing", "applied"], source: "lever", resume: "a", addedBy: "search", ...NO_OUTCOME },
+      { statuses: ["interviewing", "rejected", "applied"], source: "lever", resume: "a", addedBy: "search", ...NO_OUTCOME },
+      { statuses: ["applied"], source: "lever", resume: "a", addedBy: "search", ...NO_OUTCOME },
     ]);
 
     expect(row.rejected).toBe(1);
@@ -94,8 +96,8 @@ describe("funnel", () => {
   it("leaves out groups with no applications", () => {
     const rows = funnel(
       [
-        { statuses: ["applied"], source: "lever", resume: "a", addedBy: "search" },
-        { statuses: ["saved"], source: "ashby", resume: "a", addedBy: "search" },
+        { statuses: ["applied"], source: "lever", resume: "a", addedBy: "search", ...NO_OUTCOME },
+        { statuses: ["saved"], source: "ashby", resume: "a", addedBy: "search", ...NO_OUTCOME },
       ],
       (job) => job.source,
     );
@@ -106,9 +108,9 @@ describe("funnel", () => {
   it("groups jobs by who added them", () => {
     const rows = funnel(
       [
-        { statuses: ["applied", "interviewing"], source: "ashby", resume: "a", addedBy: "user" },
-        { statuses: ["applied"], source: "manual", resume: "a", addedBy: "user" },
-        { statuses: ["applied"], source: "lever", resume: "a", addedBy: "search" },
+        { statuses: ["applied", "interviewing"], source: "ashby", resume: "a", addedBy: "user", ...NO_OUTCOME },
+        { statuses: ["applied"], source: "manual", resume: "a", addedBy: "user", ...NO_OUTCOME },
+        { statuses: ["applied"], source: "lever", resume: "a", addedBy: "search", ...NO_OUTCOME },
       ],
       (job) => job.addedBy,
     );
@@ -117,5 +119,45 @@ describe("funnel", () => {
       ["user", 2, 0.5],
       ["search", 1, 0],
     ]);
+  });
+});
+
+describe("rejectionStats", () => {
+  const base = { source: "lever", resume: "a", addedBy: "search" } as const;
+
+  it("compares rejected jobs with the ones that reached an interview", () => {
+    const stats = rejectionStats([
+      {
+        ...base,
+        statuses: ["rejected", "applied"],
+        fitScore: 60,
+        appliedAt: "2026-11-01T09:00:00Z",
+        rejectedAt: "2026-11-04T10:00:00Z",
+      },
+      {
+        ...base,
+        statuses: ["rejected", "interviewing", "applied"],
+        fitScore: 80,
+        appliedAt: "2026-11-01T09:00:00Z",
+        rejectedAt: "2026-11-21T09:00:00Z",
+      },
+      { ...base, statuses: ["interviewing", "applied"], fitScore: 90, appliedAt: null, rejectedAt: null },
+      { ...base, statuses: ["rejected"], fitScore: 10, appliedAt: null, rejectedAt: null },
+    ]);
+
+    expect(stats).toEqual({
+      rejected: 2,
+      beforeInterview: 1,
+      afterInterview: 1,
+      medianDays: 11.5,
+      averageScoreRejected: 70,
+      averageScoreProgressed: 90,
+    });
+  });
+
+  it("has no medians or averages without rejected jobs", () => {
+    const stats = rejectionStats([]);
+
+    expect([stats.rejected, stats.medianDays, stats.averageScoreRejected]).toEqual([0, null, null]);
   });
 });

@@ -1,4 +1,5 @@
 import {
+  DAY_MS,
   FUNNEL_STAGES,
   POSSIBLE_FIT_SCORE,
   STRONG_FIT_SCORE,
@@ -116,6 +117,9 @@ export type FunnelJob = {
   source: JobSourceRow;
   resume: string;
   addedBy: ApplicationRow["added_by"];
+  fitScore: number | null;
+  appliedAt: string | null;
+  rejectedAt: string | null;
 };
 
 export type FunnelRow = {
@@ -160,4 +164,48 @@ export function funnel(jobs: FunnelJob[], group?: (job: FunnelJob) => string): F
     })
     .filter((row) => row.reached.applied > 0)
     .sort((a, b) => b.reached.applied - a.reached.applied);
+}
+
+export type RejectionStats = {
+  rejected: number;
+  beforeInterview: number;
+  afterInterview: number;
+  medianDays: number | null;
+  averageScoreRejected: number | null;
+  averageScoreProgressed: number | null;
+};
+
+/**
+ * Rejected applications, counted as in `funnel`, beside the ones that reached an interview and aren't rejected: how many
+ * were rejected before or after interviewing, the median days from applying to the rejection, and each group's average fit
+ * score.
+ */
+export function rejectionStats(jobs: FunnelJob[]): RejectionStats {
+  const rejected = jobs.filter((job) => furthestStage(job) >= 0 && job.statuses[0] === "rejected");
+  const progressed = jobs.filter((job) => furthestStage(job) >= 1 && job.statuses[0] !== "rejected");
+  const days = rejected
+    .filter((job) => job.appliedAt && job.rejectedAt)
+    .map((job) => Math.max(0, Math.floor((Date.parse(job.rejectedAt!) - Date.parse(job.appliedAt!)) / DAY_MS)));
+  const afterInterview = rejected.filter((job) => furthestStage(job) >= 1).length;
+  return {
+    rejected: rejected.length,
+    beforeInterview: rejected.length - afterInterview,
+    afterInterview,
+    medianDays: median(days),
+    averageScoreRejected: average(rejected.map((job) => job.fitScore)),
+    averageScoreProgressed: average(progressed.map((job) => job.fitScore)),
+  };
+}
+
+function median(values: number[]): number | null {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+/** The mean of the values that aren't null, or null when none are. */
+function average(values: (number | null)[]): number | null {
+  const present = values.filter((value): value is number => value !== null);
+  return present.length ? present.reduce((sum, value) => sum + value, 0) / present.length : null;
 }

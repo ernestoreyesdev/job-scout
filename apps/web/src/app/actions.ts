@@ -448,3 +448,10 @@ export async function readRun(runId: string): Promise<RunResult> {
   });
   return { ...result, run: found };
 }
+
+/** Asks the agent for themes shared by the user's rejected jobs and saves them on their profile. */
+export async function findRejectionPatterns(): Promise<ActionResult> {
+  return run("/insights", async () => {
+    await callAgent("/me/rejections/patterns", { method: "POST" });
+  });
+}

@@ -3,13 +3,23 @@ import { Suspense } from "react";
 
 import { AccuracyTable } from "@/components/accuracy-table";
 import { Lessons } from "@/components/lessons";
+import { RejectionPatterns } from "@/components/rejection-patterns";
 import { SectionCard } from "@/components/section-card";
 import { StatTile } from "@/components/stat-tile";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PageReady } from "@/components/web-vitals";
 import { FUNNEL_STAGES, GHOST_JOB_DAYS } from "@/lib/db";
 import { PERCENT } from "@/lib/format";
-import { MIN_LABELED, accuracyByCut, funnel, statsBySource, type FunnelJob, type FunnelRow } from "@/lib/insights";
+import {
+  MIN_LABELED,
+  accuracyByCut,
+  funnel,
+  rejectionStats,
+  statsBySource,
+  type FunnelJob,
+  type FunnelRow,
+  type RejectionStats,
+} from "@/lib/insights";
 import { getSignedInSource } from "@/lib/repository";
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -54,16 +64,18 @@ export default function InsightsPage() {
 
 async function InsightsData() {
   const { repository } = await getSignedInSource();
-  const [jobs, funnelJobs, aging, lessons] = await Promise.all([
+  const [jobs, funnelJobs, aging, lessons, patterns] = await Promise.all([
     repository.listScoredJobs(),
     repository.listFunnelJobs(),
     repository.countAgingJobs(),
     repository.listLessons(),
+    repository.getRejectionPatterns(),
   ]);
   const [overall] = funnel(funnelJobs);
   const marked = jobs.filter((job) => job.fit_label !== null);
   const good = marked.filter((job) => job.fit_label === "good").length;
   const sources = statsBySource(jobs);
+  const rejections = rejectionStats(funnelJobs);
 
   return (
     <div className="mt-8 space-y-6">
@@ -120,6 +132,26 @@ async function InsightsData() {
         ) : (
           <p className="text-sm text-muted-foreground">No applications yet. Set a job to applied on the Tracker or Jobs.</p>
         )}
+      </SectionCard>
+
+      <SectionCard
+        collapsible
+        title="Rejections"
+        description="Rejected applications beside the ones that reached an interview, from the status history."
+      >
+        {rejections.rejected ? (
+          <RejectionNumbers stats={rejections} />
+        ) : (
+          <p className="text-sm text-muted-foreground">No rejected applications yet.</p>
+        )}
+      </SectionCard>
+
+      <SectionCard
+        collapsible
+        title="Why applications may be failing"
+        description="Themes shared by several rejected jobs, with a change to try for each."
+      >
+        <RejectionPatterns found={patterns} rejected={rejections.rejected} />
       </SectionCard>
 
       <SectionCard collapsible title="Possible ghost jobs" description={`Postings still listed ${GHOST_JOB_DAYS}+ days after they went up.`}>
@@ -226,5 +258,26 @@ function FunnelTable({ title, rows }: { title: string; rows: FunnelRow[] }) {
         </TableBody>
       </Table>
     </div>
+  );
+}
+
+/** Headline rejection numbers. */
+function RejectionNumbers({ stats }: { stats: RejectionStats }) {
+  const score = (value: number | null) => (value === null ? "–" : Math.round(value));
+  return (
+    <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <StatTile label="Rejected" value={stats.rejected} note={`${stats.afterInterview} after interviewing`} />
+      <StatTile label="Before an interview" value={stats.beforeInterview} />
+      <StatTile
+        label="Days to a rejection"
+        value={stats.medianDays === null ? "–" : Math.round(stats.medianDays)}
+        note="Median from applying"
+      />
+      <StatTile
+        label="Average fit score"
+        value={score(stats.averageScoreRejected)}
+        note={`${score(stats.averageScoreProgressed)} for jobs that reached an interview`}
+      />
+    </dl>
   );
 }

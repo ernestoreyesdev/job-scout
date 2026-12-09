@@ -41,6 +41,9 @@ export const OUTSIDE_STATUSES = ["applied", "interviewing", "offer", "rejected"]
 /** Funnel stages after applying, in order; reaching one counts every stage before it too. */
 export const FUNNEL_STAGES = ["applied", "interviewing", "offer"] as const;
 
+/** Rejected jobs needed before looking for patterns across them; the agent checks the same number. */
+export const MIN_PATTERN_REJECTIONS = 3;
+
 /** A still-listed posting this many days old is flagged as a possible ghost job. */
 export const GHOST_JOB_DAYS = 60;
 
@@ -121,6 +124,8 @@ export type ProfileRow = {
   theme: ThemeRow;
   daily_emails: boolean;
   lessons_fingerprint: string | null;
+  rejection_patterns: RejectionPatterns | null;
+  rejection_patterns_at: string | null;
   updated_at: string;
 };
 
@@ -506,3 +511,8 @@ export type Database = {
 export function isSkippedKind(kind: CompanyKindRow | null): boolean {
   return kind !== null && SKIPPED_COMPANY_KINDS.includes(kind);
 }
+
+export type RejectionPattern = { pattern: string; jobs: string[]; suggestion: string };
+
+/** Themes shared by several rejected applications, each naming its jobs as "Title at Company". */
+export type RejectionPatterns = { patterns: RejectionPattern[] };

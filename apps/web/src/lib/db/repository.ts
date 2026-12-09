@@ -13,6 +13,7 @@ import type {
   JobSort,
   LessonRow,
   PostingRow,
+  RejectionPatterns,
   RescoreScope,
   ResumeRow,
   SearchAlertRow,
@@ -364,7 +365,9 @@ export class JobFinderRepository {
   async listFunnelJobs(): Promise<FunnelJob[]> {
     const { data, error } = await this.client
       .from("applications")
-      .select("status, added_by, posting:postings!inner(source), resume:resumes(file_name), events:application_events(status)")
+      .select(
+        "status, added_by, fit_score, posting:postings!inner(source), resume:resumes(file_name), events:application_events(status, changed_at)",
+      )
       .neq("status", "new")
       .range(0, MAX_INSIGHT_ROWS - 1);
     if (error) throw error;
@@ -373,6 +376,9 @@ export class JobFinderRepository {
       source: job.posting.source,
       resume: job.resume?.file_name ?? "Unknown resume",
       addedBy: job.added_by,
+      fitScore: job.fit_score,
+      appliedAt: job.events.filter((event) => event.status === "applied").map((event) => event.changed_at).sort()[0] ?? null,
+      rejectedAt: job.events.filter((event) => event.status === "rejected").map((event) => event.changed_at).sort().at(-1) ?? null,
     }));
   }
 
@@ -492,6 +498,17 @@ export class JobFinderRepository {
   async saveDailyEmails(on: boolean): Promise<void> {
     const { error } = await this.client.from("profiles").upsert({ user_id: this.userId, daily_emails: on });
     if (error) throw error;
+  }
+
+  /** The rejection themes last found for the user and when, or null before the first look. */
+  async getRejectionPatterns(): Promise<{ patterns: RejectionPatterns; at: string } | null> {
+    const { data, error } = await this.client
+      .from("profiles")
+      .select("rejection_patterns, rejection_patterns_at")
+      .maybeSingle();
+    if (error) throw error;
+    if (!data?.rejection_patterns || !data.rejection_patterns_at) return null;
+    return { patterns: data.rejection_patterns, at: data.rejection_patterns_at };
   }
 }
 

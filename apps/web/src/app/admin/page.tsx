@@ -52,6 +52,7 @@ const STEP_LABELS: Record<string, string> = {
   discovery: "Finding companies",
   naming: "Labeling companies",
   gap_analysis: "Gap analysis",
+  rejection_patterns: "Rejection patterns",
   lessons: "Learning preferences",
   other: "Other",
 };
