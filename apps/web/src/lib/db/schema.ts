@@ -215,6 +215,7 @@ export type CompanyRow = {
   checked_at: string;
   careers_url: string | null;
   kind: CompanyKindRow | null;
+  name_edited_at: string | null;
   created_at: string;
 };
 

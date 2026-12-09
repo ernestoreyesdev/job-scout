@@ -1,21 +1,30 @@
 "use client";
 
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff, Pencil } from "lucide-react";
+import { useState } from "react";
 
-import { setCompanyHidden } from "@/app/actions";
+import { renameCompany, setCompanyHidden } from "@/app/actions";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { TableCell, TableRow } from "@/components/ui/table";
-import { isSkippedKind, type DirectoryCompany } from "@/lib/db";
+import { MAX_FIELD_LENGTH, isSkippedKind, type DirectoryCompany } from "@/lib/db";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
 
 /**
  * One directory company with a toggle that hides it from, or returns it to, this user's searches. Staffing agencies
- * are never searched, so they have no toggle.
+ * are never searched, so they have no toggle. Admins can rename it in place.
  */
-export function CompanyRow({ company, checked }: { company: DirectoryCompany; checked: string }) {
+export function CompanyRow({ company, checked, admin }: { company: DirectoryCompany; checked: string; admin: boolean }) {
   const { run, pending, error } = useAction();
+  const [editing, setEditing] = useState(false);
   const skipped = isSkippedKind(company.kind);
+
+  function rename(name: string) {
+    setEditing(false);
+    if (name.trim() === company.name) return;
+    run(() => renameCompany(company.id, name), "Could not rename this company.");
+  }
 
   function toggle() {
     run(() => setCompanyHidden(company.id, !company.hidden), "Could not update this company.");
@@ -24,7 +33,20 @@ export function CompanyRow({ company, checked }: { company: DirectoryCompany; ch
   return (
     <TableRow className={cn(company.hidden && "text-muted-foreground")}>
       <TableCell className="whitespace-normal">
-        {company.careers_url ? (
+        {editing ? (
+          <Input
+            defaultValue={company.name}
+            maxLength={MAX_FIELD_LENGTH}
+            aria-label={`New name for ${company.name}`}
+            className="h-8 max-w-xs"
+            autoFocus
+            onBlur={(event) => rename(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") event.currentTarget.blur();
+              if (event.key === "Escape") setEditing(false);
+            }}
+          />
+        ) : company.careers_url ? (
           <a
             href={company.careers_url}
             target="_blank"
@@ -35,6 +57,18 @@ export function CompanyRow({ company, checked }: { company: DirectoryCompany; ch
           </a>
         ) : (
           <span className={cn("font-medium", company.hidden && "line-through")}>{company.name}</span>
+        )}
+        {admin && !editing && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="ml-1 align-middle"
+            onClick={() => setEditing(true)}
+            disabled={pending}
+            aria-label={`Rename ${company.name}`}
+          >
+            <Pencil />
+          </Button>
         )}
         {company.kind && company.kind !== "employer" && (
           <span className="ml-2 inline-flex rounded-full bg-violet-100 px-2 py-0.5 text-xs text-violet-800 dark:bg-violet-950 dark:text-violet-300">

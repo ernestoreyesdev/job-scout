@@ -48,7 +48,7 @@ async function CompaniesData({ searchParams }: Pick<PageProps<"/companies">, "se
     ...(sort !== "jobs" && { sort }),
     ...(order !== COMPANY_SORTS[sort] && { order }),
   };
-  const { repository } = await getSignedInSource();
+  const { repository, admin } = await getSignedInSource();
   const [companies, runs] = await Promise.all([
     repository.listCompanies(Number(first(params.page)) || 1, search, sort, order === "asc"),
     repository.listRuns(1),
@@ -125,7 +125,12 @@ async function CompaniesData({ searchParams }: Pick<PageProps<"/companies">, "se
             </TableHeader>
             <TableBody>
               {companies.items.map((company) => (
-                <CompanyRow key={company.id} company={company} checked={ISO_DAY.format(new Date(company.checked_at))} />
+                <CompanyRow
+                  key={company.id}
+                  company={company}
+                  checked={ISO_DAY.format(new Date(company.checked_at))}
+                  admin={admin}
+                />
               ))}
             </TableBody>
           </Table>

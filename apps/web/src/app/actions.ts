@@ -455,3 +455,11 @@ export async function findRejectionPatterns(): Promise<ActionResult> {
     await callAgent("/me/rejections/patterns", { method: "POST" });
   });
 }
+
+/** Renames a directory company and its jobs for everyone; admins only. */
+export async function renameCompany(companyId: string, name: string): Promise<ActionResult> {
+  return run(["/companies", "/jobs", "/tracker"], async () => {
+    if (!name.trim()) throw new Error("Enter a name.");
+    await callAgent(`/admin/companies/${encodeURIComponent(companyId)}/name`, { method: "PUT", body: { name } });
+  });
+}
