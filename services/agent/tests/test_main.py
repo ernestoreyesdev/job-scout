@@ -6,12 +6,13 @@ from typing import Any, cast
 import httpx
 import pytest
 from fastapi import BackgroundTasks, HTTPException
+from fastapi.routing import APIRoute
 from pydantic import ValidationError
 
 from app import main
 from app.agents.orchestrator import ImportResult, SearchResult
-from app.agents.schemas import GapAnalysis, GapItem, JobHeading, SearchRule
-from app.auth import CurrentUser
+from app.agents.schemas import CompanyNameRequest, GapAnalysis, GapItem, JobHeading, SearchRule
+from app.auth import CurrentUser, admin_user
 from app.db import Rest, check
 from app.runs import RUN_FAILED
 from app.sources.base import CompanyNotFound, Posting
@@ -809,3 +810,51 @@ def test_rejection_patterns_start_from_the_saved_ones_and_are_saved_on_the_profi
     assert table == "profiles" and row["user_id"] == "u"
     assert row["rejection_patterns"] == patterns and row["rejection_patterns_at"]
 
+
+
+class CompanyRest(Rest):
+    """A directory of `companies` that records updates."""
+
+    def __init__(self, companies: list[dict[str, Any]]):
+        self.companies = companies
+        self.updates: list[tuple[str, dict[str, str], dict[str, Any]]] = []
+
+    def select_all(self, table: str, params: dict[str, str], page: int = 1000) -> list[dict[str, Any]]:
+        return self.companies
+
+    def update(self, table: str, filters: dict[str, str], patch: dict[str, Any]) -> list[dict[str, Any]]:
+        self.updates.append((table, filters, patch))
+        return [patch]
+
+
+def rename(monkeypatch: pytest.MonkeyPatch, db: CompanyRest, name: str) -> dict[str, str]:
+    monkeypatch.setattr(main, "service_db", lambda settings: db)
+    return main.put_company_name("c-1", CompanyNameRequest(name=name), fake_user(id="u", admin=True), fake_settings())
+
+
+ACME = {"id": "c-1", "source": "ashby", "board": "acme", "name": "acme"}
+
+
+def test_renaming_a_company_saves_the_name_and_renames_its_postings(monkeypatch: pytest.MonkeyPatch):
+    db = CompanyRest([ACME])
+
+    assert rename(monkeypatch, db, "  Acme   Corp ") == {"name": "Acme Corp"}
+
+    [(table, filters, patch), postings] = db.updates
+    assert (table, filters, patch["name"]) == ("companies", {"id": "eq.c-1"}, "Acme Corp") and patch["name_edited_at"]
+    assert postings == ("postings", {"source": "eq.ashby", "board": "eq.acme"}, {"company": "Acme Corp"})
+
+
+def test_a_company_cant_take_a_name_another_company_has(monkeypatch: pytest.MonkeyPatch):
+    db = CompanyRest([ACME, {"id": "c-2", "source": "lever", "board": "beta", "name": "Beta Labs"}])
+
+    with pytest.raises(HTTPException) as refused:
+        rename(monkeypatch, db, "beta  labs")
+
+    assert refused.value.status_code == 409 and db.updates == []
+
+
+def test_renaming_a_company_needs_an_admin():
+    [route] = [route for route in main.app.routes if isinstance(route, APIRoute) and route.path == "/admin/companies/{company_id}/name"]
+
+    assert admin_user in [dependency.call for dependency in route.dependant.dependencies]

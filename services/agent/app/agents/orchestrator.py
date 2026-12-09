@@ -1094,6 +1094,7 @@ def record_board_checks(
     that answered in the directory and counts a miss for each directory company
     in `gone`. Returns how many jobs were created at or after `since` and how many closed.
     """
+    keep_edited_names(service, fetched)
     saved = {key: jobs for key, jobs in fetched.items() if key not in (unsaved or set())}
     new, closed = store_jobs(service, saved, since)
     save_companies(service, [entry for entry in boards if entry.key in fetched], fetched)
@@ -1297,3 +1298,15 @@ def refetch_unreachable(
     again, gone_again, still, fetches_again = fetch_boards(retry, fetcher, lambda _: None)
     kept = [fetch for fetch in fetches if fetch["board"] not in retried]
     return {**fetched, **again}, gone + gone_again, still, kept + fetches_again
+
+
+def keep_edited_names(service: Rest, fetched: dict[BoardKey, list[Posting]]) -> None:
+    """Sets the company on each fetched posting from a board an admin renamed to that name."""
+    if not fetched:
+        return
+    rows = service.select("companies", {"select": "source,board,name", "name_edited_at": "not.is.null"})
+    names = {(row["source"], row["board"]): row["name"] for row in rows}
+    for key, postings in fetched.items():
+        if key in names:
+            for posting in postings:
+                posting.company = names[key]

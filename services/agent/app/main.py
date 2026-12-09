@@ -26,6 +26,7 @@ from app.agents.orchestrator import (
     import_companies,
     job_key,
     label_if_new,
+    normalized,
     record_board_checks,
     remove_duplicate_names,
     rescore as orchestrate_rescore,
@@ -38,6 +39,7 @@ from app.agents.schemas import (
     MAX_DESCRIPTION_LENGTH,
     AnthropicKeyRequest,
     CompanyImport,
+    CompanyNameRequest,
     OutsideJob,
     RescoreRequest,
     RunError,
@@ -752,3 +754,21 @@ def post_rejection_patterns(user: User, settings: Config) -> dict[str, Any]:
         on_conflict="user_id",
     )
     return {"rejection_patterns": patterns, "usage": usage.model_dump()}
+
+
+@app.put("/admin/companies/{company_id}/name")
+def put_company_name(company_id: str, body: CompanyNameRequest, admin: Admin, settings: Config) -> dict[str, str]:
+    """Renames a directory company and its postings; refreshes keep the name. A name another company has is refused."""
+    name = " ".join(body.name.split())
+    if not name:
+        raise HTTPException(400, "Enter a name.")
+    service = service_db(settings)
+    companies = service.select_all("companies", {"select": "id,source,board,name"})
+    company = next((row for row in companies if row["id"] == company_id), None)
+    if not company:
+        raise HTTPException(404, "Company not found.")
+    if any(row["id"] != company_id and normalized(row["name"]) == normalized(name) for row in companies):
+        raise HTTPException(409, f"{name} is already in the directory.")
+    service.update("companies", {"id": f"eq.{company_id}"}, {"name": name, "name_edited_at": datetime.now(UTC).isoformat()})
+    service.update("postings", {"source": f"eq.{company['source']}", "board": f"eq.{company['board']}"}, {"company": name})
+    return {"name": name}

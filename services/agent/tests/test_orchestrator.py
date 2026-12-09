@@ -1540,3 +1540,16 @@ def test_a_failed_fetch_logs_the_wait_the_system_asked_for(caplog: pytest.LogCap
 
     [record] = [record for record in caplog.records if record.getMessage().startswith("fetching ashby/acme failed")]
     assert record.__dict__["retry_after"] == "120"
+
+
+def test_a_refresh_keeps_the_name_an_admin_gave_a_company():
+    service = FakeRest(companies=[{"source": "ashby", "board": "acme", "name": "Acme Corp"}])
+    fetched = {("ashby", "acme"): [posting("1", "Engineer")]}
+
+    orchestrator.record_board_checks(service, [orchestrator.Board("ashby", "acme", "Acme Corp", "search")], fetched, [])
+
+    [stored] = service.called("save_postings")
+    assert stored["jobs"][0]["company"] == "Acme Corp"
+    [rows] = service.inserted("companies")
+    assert rows[0]["name"] == "Acme Corp"
+    assert ("companies", {"select": "source,board,name", "name_edited_at": "not.is.null"}) in service.selects

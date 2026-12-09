@@ -260,3 +260,7 @@ class RejectionPattern(BaseModel):
 
 class RejectionPatterns(BaseModel):
     patterns: list[RejectionPattern] = Field(description="Every theme with enough rejected jobs behind it; empty when none.")
+
+
+class CompanyNameRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=MAX_FIELD_LENGTH)
