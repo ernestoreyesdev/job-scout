@@ -17,6 +17,7 @@ A local MCP server that lets Claude Desktop or Claude Code read and update your 
 - `hide_company`: hide a company from your searches, or show it again.
 - `list_searches`, `rerun_search` and `set_daily_email`: your recent searches, re-running a failed one, and the daily email.
 - `rescore_jobs`, `stop_run` and `clear_tracker`: score again, stop a run, and empty the Tracker.
+- `get_rejections` and `find_rejection_issues`: your rejection numbers and the issues shared by rejected jobs, and looking for them again.
 
 ## Settings
 

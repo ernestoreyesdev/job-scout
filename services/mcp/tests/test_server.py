@@ -421,3 +421,58 @@ async def test_clear_tracker_deletes_unrated_new_matches_and_keeps_the_rest(serv
     params = deleted.calls[0].request.url.params
     assert (params["in_tracker"], params["status"], params["fit_label"]) == ("eq.true", "eq.new", "is.null")
     assert json.loads(kept.calls[0].request.content) == {"in_tracker": False}
+
+
+def events(*pairs: tuple[str, str]) -> list[dict[str, str]]:
+    return [{"status": status, "changed_at": f"{day}T09:00:00+00:00"} for status, day in pairs]
+
+
+@respx.mock
+async def test_get_rejections_counts_like_insights_and_returns_the_saved_issues(server):
+    jobs = [
+        {"status": "rejected", "fit_score": 60, "events": events(("applied", "2026-11-01"), ("rejected", "2026-11-04"))},
+        {
+            "status": "rejected",
+            "fit_score": 80,
+            "events": events(("applied", "2026-11-01"), ("interviewing", "2026-11-10"), ("rejected", "2026-11-21")),
+        },
+        {"status": "offer", "fit_score": 90, "events": events(("applied", "2026-11-01"), ("interviewing", "2026-11-05"))},
+        {"status": "rejected", "fit_score": 10, "events": []},
+    ]
+    issues = {"patterns": [{"pattern": "No AWS shown", "jobs": ["A at Acme"], "suggestion": "Add AWS work."}]}
+    route = respx.get(f"{REST}/applications").mock(return_value=httpx.Response(200, json=jobs))
+    respx.get(f"{REST}/profiles").mock(
+        return_value=httpx.Response(200, json=[{"rejection_patterns": issues, "rejection_patterns_at": "2026-12-09T18:00:00+00:00"}])
+    )
+
+    assert await call(server, "get_rejections") == {
+        "rejected": 2,
+        "before_interview": 1,
+        "after_interview": 1,
+        "median_days_to_rejection": 11.5,
+        "average_fit_score_rejected": 70.0,
+        "average_fit_score_interviewed": 90.0,
+        "issues": issues["patterns"],
+        "issues_found_at": "2026-12-09T18:00:00+00:00",
+    }
+    assert route.calls[0].request.url.params["status"] == "neq.new"
+
+
+@respx.mock
+async def test_get_rejections_has_no_issues_before_the_first_look(server):
+    respx.get(f"{REST}/applications").mock(return_value=httpx.Response(200, json=[]))
+    respx.get(f"{REST}/profiles").mock(return_value=httpx.Response(200, json=[]))
+
+    result = await call(server, "get_rejections")
+
+    assert (result["rejected"], result["median_days_to_rejection"], result["issues"], result["issues_found_at"]) == (0, None, [], None)
+
+
+@respx.mock
+async def test_find_rejection_issues_looks_again_then_reads_them(server):
+    look = respx.post(f"{AGENT}/me/rejections/patterns").mock(return_value=httpx.Response(200, json={"usage": {}}))
+    respx.get(f"{REST}/applications").mock(return_value=httpx.Response(200, json=[]))
+    respx.get(f"{REST}/profiles").mock(return_value=httpx.Response(200, json=[]))
+
+    assert (await call(server, "find_rejection_issues"))["issues"] == []
+    assert look.called

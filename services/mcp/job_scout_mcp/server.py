@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
+from statistics import median
 from typing import Any, Literal
 
 from mcp.server import MCPServer
@@ -23,6 +24,7 @@ LESSON_FADE_DAYS = 60
 MAX_LESSON_LENGTH = 200
 DAILY_SEARCH_CHOICES = 5
 DAILY_SEARCH_SCAN = 50
+FUNNEL_STAGES = ("applied", "interviewing", "offer")
 
 INSTRUCTIONS = """
 Job Scout tracks the user's job search. Jobs are the ones they saved or applied to, or that moved past "new"; the
@@ -423,6 +425,34 @@ def build_server(job_scout: JobScout) -> MCPServer:
         kept = call(lambda: job_scout.update("applications", {"in_tracker": "eq.true", "select": "id"}, {"in_tracker": False}))
         return {"deleted": len(deleted), "kept": len(kept)}
 
+    @server.tool()
+    def get_rejections() -> dict[str, Any]:
+        """
+        How the user's applications are being rejected, as the Insights page shows it: applied jobs now rejected,
+        before or after an interview, the median days from applying to the rejection, the average fit score of rejected
+        jobs and of jobs that reached an interview, and the issues last found across rejected jobs, each with what to
+        try and the roles it affected.
+        """
+        jobs = call(
+            lambda: job_scout.select(
+                "applications", {"select": "status,fit_score,events:application_events(status,changed_at)", "status": "neq.new"}
+            )
+        )
+        profile = call(lambda: job_scout.select("profiles", {"select": "rejection_patterns,rejection_patterns_at"}))
+        saved = profile[0] if profile else {}
+        return {
+            **rejection_stats(jobs),
+            "issues": (saved.get("rejection_patterns") or {}).get("patterns", []),
+            "issues_found_at": saved.get("rejection_patterns_at"),
+        }
+
+    @server.tool()
+    def find_rejection_issues() -> dict[str, Any]:
+        """Looks again for issues shared by the user's rejected jobs, keeping the wording of ones still supported. It
+        needs 3 rejected jobs and calls Claude on the user's account, so run it when asked."""
+        call(lambda: job_scout.agent("/me/rejections/patterns"))
+        return get_rejections()
+
     return server
 
 
@@ -440,3 +470,38 @@ def with_edits(row: dict[str, Any]) -> dict[str, Any]:
     posting["title"] = row.pop("edited_title", None) or posting["title"]
     posting["company"] = row.pop("edited_company", None) or posting["company"]
     return {**row, "posting": posting}
+
+
+def rejection_stats(jobs: list[dict[str, Any]]) -> dict[str, Any]:
+    """
+    The Insights rejection numbers: a job counts as rejected when it was applied to and its status is rejected, and as
+    interviewed when it reached an interview and isn't rejected.
+    """
+    rejected, interviewed, days = [], [], []
+    for job in jobs:
+        events = job.get("events") or []
+        statuses = [job["status"], *(event["status"] for event in events)]
+        furthest = max((FUNNEL_STAGES.index(status) for status in statuses if status in FUNNEL_STAGES), default=-1)
+        if furthest >= 0 and job["status"] == "rejected":
+            rejected.append((job, furthest))
+            applied = [event["changed_at"] for event in events if event["status"] == "applied"]
+            ended = [event["changed_at"] for event in events if event["status"] == "rejected"]
+            if applied and ended:
+                days.append(max(0, (datetime.fromisoformat(max(ended)) - datetime.fromisoformat(min(applied))).days))
+        elif furthest >= 1:
+            interviewed.append(job)
+    after = sum(1 for _, furthest in rejected if furthest >= 1)
+    return {
+        "rejected": len(rejected),
+        "before_interview": len(rejected) - after,
+        "after_interview": after,
+        "median_days_to_rejection": median(days) if days else None,
+        "average_fit_score_rejected": average([job["fit_score"] for job, _ in rejected]),
+        "average_fit_score_interviewed": average([job["fit_score"] for job in interviewed]),
+    }
+
+
+def average(values: list[int | None]) -> float | None:
+    """The mean of the values that aren't None, rounded, or None when none are."""
+    present = [value for value in values if value is not None]
+    return round(sum(present) / len(present), 1) if present else None
