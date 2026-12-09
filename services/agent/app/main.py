@@ -734,9 +734,13 @@ def post_rejection_patterns(user: User, settings: Config) -> dict[str, Any]:
     api_key = anthropic_key(service, user.id, settings)
     if not api_key:
         raise HTTPException(400, missing_key(settings))
+    profile = db.select("profiles", {"select": "rejection_patterns"})
+    current = ((profile[0]["rejection_patterns"] if profile else None) or {}).get("patterns", [])
     calls = CallLog()
     try:
-        patterns = find_patterns(RecordingClient(make_client(api_key), calls), settings.analysis_model, rejected, progressed)
+        patterns = find_patterns(
+            RecordingClient(make_client(api_key), calls), settings.analysis_model, rejected, progressed, current
+        )
     except (RejectionError, anthropic.APIError) as error:
         raise HTTPException(502, f"Couldn't look for rejection patterns: {error}")
     finally:

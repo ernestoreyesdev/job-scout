@@ -758,11 +758,14 @@ def test_a_job_added_anyway_at_a_link_added_by_hand_is_saved_from_its_details(mo
 class PatternRest(JobRest):
     """Answers the pattern query with `jobs` and records the profile it saves."""
 
-    def __init__(self, jobs: list[dict[str, Any]]):
+    def __init__(self, jobs: list[dict[str, Any]], profile: list[dict[str, Any]] | None = None):
         super().__init__(None)
         self.jobs = jobs
+        self.profile = profile or []
 
     def select(self, table: str, params: dict[str, str]) -> list[dict[str, Any]]:
+        if table == "profiles":
+            return self.profile
         return self.jobs if table == "applications" else super().select(table, params)
 
 
@@ -789,18 +792,18 @@ def test_rejection_patterns_need_three_rejected_jobs_before_calling_claude(monke
     assert refused.value.status_code == 400 and "3" in refused.value.detail
 
 
-def test_rejection_patterns_are_saved_on_the_profile(monkeypatch: pytest.MonkeyPatch):
+def test_rejection_patterns_start_from_the_saved_ones_and_are_saved_on_the_profile(monkeypatch: pytest.MonkeyPatch):
     patterns = {"patterns": [{"pattern": "AWS roles", "jobs": ["A at Acme"], "suggestion": "Add AWS."}]}
-    db = PatternRest([{"status": "rejected"}] * 3 + [{"status": "offer"}])
-    groups: list[tuple[int, int]] = []
+    db = PatternRest([{"status": "rejected"}] * 3 + [{"status": "offer"}], [{"rejection_patterns": patterns}])
+    calls: list[tuple[int, int, list[Any]]] = []
 
-    def find(client: Any, model: str, rejected: list[Any], progressed: list[Any]) -> dict[str, Any]:
-        groups.append((len(rejected), len(progressed)))
+    def find(client: Any, model: str, rejected: list[Any], progressed: list[Any], current: list[Any]) -> dict[str, Any]:
+        calls.append((len(rejected), len(progressed), current))
         return patterns
 
     result = call_patterns(monkeypatch, db, find_patterns=find)
 
-    assert groups == [(3, 1)]
+    assert calls == [(3, 1, patterns["patterns"])]
     assert result["rejection_patterns"] == patterns
     [(table, row)] = db.inserts
     assert table == "profiles" and row["user_id"] == "u"

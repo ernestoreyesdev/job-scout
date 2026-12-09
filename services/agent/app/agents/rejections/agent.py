@@ -36,10 +36,13 @@ def pattern_jobs(user: Rest) -> tuple[list[dict[str, Any]], list[dict[str, Any]]
     return rejected, progressed
 
 
-def find_patterns(client: Any, model: str, rejected: list[dict[str, Any]], progressed: list[dict[str, Any]]) -> dict[str, Any]:
+def find_patterns(
+    client: Any, model: str, rejected: list[dict[str, Any]], progressed: list[dict[str, Any]], current: list[dict[str, Any]]
+) -> dict[str, Any]:
     """
     One call for the themes shared by MIN_PATTERN_JOBS or more rejected jobs, each with the jobs that show it named
-    as "Title at Company". Themes with fewer jobs, after dropping numbers that match no job, are left out.
+    as "Title at Company". Themes with fewer jobs, after dropping numbers that match no job, are left out. A theme that
+    keeps a current issue takes that issue's wording and suggestion, once per issue.
     """
     found = parse(
         client,
@@ -47,16 +50,21 @@ def find_patterns(client: Any, model: str, rejected: list[dict[str, Any]], progr
         max_tokens=MAX_TOKENS,
         step=PATTERNS_STEP,
         system=PATTERNS_SYSTEM,
-        content=patterns_message(rejected, progressed),
+        content=patterns_message(rejected, progressed, current),
         output_format=RejectionPatterns,
         error=RejectionError,
         failure="Rejection patterns",
     )
     patterns = []
+    kept: set[int] = set()
     for pattern in found.patterns:
         numbers = sorted({n for n in pattern.jobs if 1 <= n <= len(rejected)})
         if len(numbers) < MIN_PATTERN_JOBS:
             continue
         names = [f"{rejected[n - 1]['posting']['title']} at {rejected[n - 1]['posting']['company']}" for n in numbers]
-        patterns.append({"pattern": pattern.pattern, "jobs": names, "suggestion": pattern.suggestion})
+        text, suggestion = pattern.pattern, pattern.suggestion
+        if pattern.keeps is not None and 1 <= pattern.keeps <= len(current) and pattern.keeps not in kept:
+            kept.add(pattern.keeps)
+            text, suggestion = current[pattern.keeps - 1]["pattern"], current[pattern.keeps - 1]["suggestion"]
+        patterns.append({"pattern": text, "jobs": names, "suggestion": suggestion})
     return {"patterns": patterns}

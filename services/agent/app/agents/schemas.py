@@ -255,6 +255,7 @@ class RejectionPattern(BaseModel):
     pattern: str = Field(description="One fit theme shared by several rejected jobs, in no more than 10 words, without listing examples.")
     jobs: list[int] = Field(description="Numbers of the listed rejected jobs that show it.")
     suggestion: str = Field(description="One concrete change to the resume or to which jobs to apply to, in one short sentence.")
+    keeps: int | None = Field(description="Number of the current issue this keeps; null for a new one.")
 
 
 class RejectionPatterns(BaseModel):

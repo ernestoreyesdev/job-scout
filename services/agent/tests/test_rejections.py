@@ -29,9 +29,14 @@ def test_rejected_line_carries_the_fit_and_the_days_to_the_rejection():
     assert line.endswith("fit score 72 | gaps: No AWS shown | rejected 9 days after applying")
 
 
-def test_patterns_message_numbers_rejected_jobs_and_lists_progressed_ones():
-    message = patterns_message([rejected_job("A"), rejected_job("B")], [{"status": "interviewing", "posting": FACTS}])
+def test_patterns_message_numbers_current_issues_and_rejected_jobs_and_lists_progressed_ones():
+    message = patterns_message(
+        [rejected_job("A"), rejected_job("B")],
+        [{"status": "interviewing", "posting": FACTS}],
+        [{"pattern": "No AWS shown", "jobs": [], "suggestion": "Add AWS work."}],
+    )
 
+    assert "<current_issues>\n1. No AWS shown | try: Add AWS work.\n</current_issues>" in message
     assert "1. A | Acme" in message and "2. B | Acme" in message
     assert "- Backend Engineer | Acme" in message and "reached interviewing" in message
 
@@ -40,13 +45,13 @@ def test_patterns_name_their_jobs_and_drop_themes_with_too_few():
     rejected = [rejected_job(title) for title in ("A", "B", "C", "D")]
     found = RejectionPatterns(
         patterns=[
-            RejectionPattern(pattern="Senior roles asking for AWS", jobs=[1, 2, 4, 4], suggestion="Add AWS work."),
-            RejectionPattern(pattern="Too few", jobs=[1, 2, 9], suggestion="Ignore."),
+            RejectionPattern(pattern="Senior roles asking for AWS", jobs=[1, 2, 4, 4], suggestion="Add AWS work.", keeps=None),
+            RejectionPattern(pattern="Too few", jobs=[1, 2, 9], suggestion="Ignore.", keeps=None),
         ]
     )
     messages = FakeParse(found)
 
-    result = find_patterns(claude(messages), "claude-haiku-5-5", rejected, [])
+    result = find_patterns(claude(messages), "claude-haiku-5-5", rejected, [], [])
 
     assert result == {
         "patterns": [
@@ -55,3 +60,25 @@ def test_patterns_name_their_jobs_and_drop_themes_with_too_few():
     }
     [call] = messages.calls
     assert call["model"] == "claude-haiku-5-5"
+
+
+def test_a_kept_issue_keeps_its_wording_once_and_an_unknown_number_reads_as_new():
+    rejected = [rejected_job(title) for title in ("A", "B", "C")]
+    current = [{"pattern": "No AWS shown", "jobs": ["A at Acme"], "suggestion": "Add AWS work."}]
+    found = RejectionPatterns(
+        patterns=[
+            RejectionPattern(pattern="AWS experience missing", jobs=[1, 2, 3], suggestion="Show AWS.", keeps=1),
+            RejectionPattern(pattern="AWS again", jobs=[1, 2, 3], suggestion="Repeat.", keeps=1),
+            RejectionPattern(pattern="Too senior", jobs=[1, 2, 3], suggestion="Aim lower.", keeps=7),
+        ]
+    )
+
+    result = find_patterns(claude(FakeParse(found)), "claude-haiku-5-5", rejected, [], current)
+
+    jobs = ["A at Acme", "B at Acme", "C at Acme"]
+    assert result["patterns"] == [
+        {"pattern": "No AWS shown", "jobs": jobs, "suggestion": "Add AWS work."},
+        {"pattern": "AWS again", "jobs": jobs, "suggestion": "Repeat."},
+        {"pattern": "Too senior", "jobs": jobs, "suggestion": "Aim lower."},
+    ]
+
