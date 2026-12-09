@@ -149,7 +149,7 @@ async function InsightsData() {
       <SectionCard
         collapsible
         title="Why applications may be failing"
-        description="Themes shared by several rejected jobs, with a change to try for each."
+        description="Issues shared by several rejected applications, what to try for each, and the roles they affected. Inferred from the postings and your resume."
       >
         <RejectionPatterns found={patterns} rejected={rejections.rejected} />
       </SectionCard>
