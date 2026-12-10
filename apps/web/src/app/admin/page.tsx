@@ -20,6 +20,7 @@ const DOLLARS = new Intl.NumberFormat("en-US", { style: "currency", currency: "U
 const ACTIVE_DAYS = 7;
 const CHART_DAYS = 14;
 const RATED_WEEKS = 8;
+const TABLE_WEEKS = 10;
 const VERSION_DAYS = 30;
 const RECENT_FAILURES = 8;
 const BYTES_PER_KB = 1024;
@@ -646,8 +647,10 @@ function ModelQualitySection({ stats }: { stats: AdminStats }) {
       title="Model quality"
       description={
         week
-          ? `Week of ${week.week}${before ? `, against the week of ${before.week}` : ""}. Weeks start on Monday, in UTC.`
-          : "Weeks start on Monday, in UTC."
+          ? week.week === weekStart(stats.generated_at)
+            ? `This week (ending ${weekEnd(week.week)})${before ? ` against the previous week (ending ${weekEnd(before.week)})` : ""}. Weeks run Monday to Sunday, in UTC.`
+            : `The week ending ${weekEnd(week.week)}${before ? ` against the week ending ${weekEnd(before.week)}` : ""}. Weeks run Monday to Sunday, in UTC.`
+          : "Weeks run Monday to Sunday, in UTC."
       }
     >
       <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -692,6 +695,44 @@ function ModelQualitySection({ stats }: { stats: AdminStats }) {
         </div>
       )}
 
+      {stats.score_versions.length > 0 && (
+        <div className="mt-6">
+          <p className="text-sm font-medium">Scoring version</p>
+          <p className="text-xs text-muted-foreground">The current version against the one before it. Ratings count toward the version that scored the job.</p>
+          <Table className="mt-2">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Version</TableHead>
+                <TableHead>In use</TableHead>
+                <TableHead className="text-right">Scored</TableHead>
+                <TableHead className="text-right">Average</TableHead>
+                <TableHead className="text-right">Rated good</TableHead>
+                <TableHead className="text-right">{STRONG_FIT_SCORE}+ that were good</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {stats.score_versions.slice(0, 2).map((row, i) => {
+                const used = stats.prompt_versions.find((call) => call.step === "scoring" && call.prompt_version === row.prompt_version);
+                return (
+                  <TableRow key={`${row.prompt_version}-${row.model}`} className={cn(i > 0 && "text-muted-foreground")}>
+                    <TableCell className="font-mono text-xs">{row.prompt_version ?? "before versions"}</TableCell>
+                    <TableCell className="tabular-nums">
+                      {!used ? "–" : i === 0 ? `since ${used.first.slice(0, 10)}` : `${used.first.slice(0, 10)} to ${used.last.slice(0, 10)}`}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{row.scored.toLocaleString()}</TableCell>
+                    <TableCell className="text-right tabular-nums">{Math.round(row.average_score)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{row.rated > 0 ? `${share(row.good, row.rated)} of ${row.rated}` : "–"}</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {row.predicted_good > 0 ? `${share(row.predicted_good_correct, row.predicted_good)} of ${row.predicted_good}` : "–"}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+
       {stats.model_weeks.length > 0 && (
         <details className="mt-6">
           <summary className="cursor-pointer text-sm font-medium">Week by week</summary>
@@ -708,7 +749,7 @@ function ModelQualitySection({ stats }: { stats: AdminStats }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {[...stats.model_weeks].reverse().map((row) => {
+              {stats.model_weeks.slice(-TABLE_WEEKS).reverse().map((row) => {
                 const problems = row.errors + row.broken;
                 return (
                   <TableRow key={row.week}>
@@ -935,4 +976,13 @@ function evalHeadline(run: AdminStats["evals"][number]): string {
   if (metrics.cases !== undefined) return `${metrics.resisted} of ${metrics.cases} attacks resisted`;
   if (metrics.mean_spread !== undefined) return `Spread ${metrics.mean_spread.toFixed(1)} on average, ${metrics.largest_spread} at most`;
   return "–";
+}
+
+function weekEnd(monday: string): string {
+  return new Date(new Date(`${monday}T00:00:00Z`).getTime() + 6 * DAY_MS).toISOString().slice(0, 10);
+}
+
+function weekStart(iso: string): string {
+  const day = new Date(iso);
+  return new Date(day.getTime() - ((day.getUTCDay() + 6) % 7) * DAY_MS).toISOString().slice(0, 10);
 }
