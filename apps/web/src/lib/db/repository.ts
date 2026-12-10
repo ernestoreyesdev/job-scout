@@ -375,12 +375,12 @@ export class JobFinderRepository {
     return data.map(({ posting, ...job }) => ({ ...job, source: posting.source }));
   }
 
-  /** Jobs past "new" with their status history, source, scoring resume's file name and who added them, for the funnel. */
+  /** Jobs past "new" with their status history, source and who added them, for the funnel. */
   async listFunnelJobs(): Promise<FunnelJob[]> {
     const { data, error } = await this.client
       .from("applications")
       .select(
-        "status, added_by, fit_score, posting:postings!inner(source), resume:resumes(file_name), events:application_events(status, changed_at)",
+        "status, added_by, fit_score, posting:postings!inner(source), events:application_events(status, changed_at)",
       )
       .neq("status", "new")
       .range(0, MAX_INSIGHT_ROWS - 1);
@@ -388,7 +388,6 @@ export class JobFinderRepository {
     return data.map((job) => ({
       statuses: [job.status, ...job.events.map((event) => event.status)],
       source: job.posting.source,
-      resume: job.resume?.file_name ?? "Unknown resume",
       addedBy: job.added_by,
       fitScore: job.fit_score,
       appliedAt: job.events.filter((event) => event.status === "applied").map((event) => event.changed_at).sort()[0] ?? null,

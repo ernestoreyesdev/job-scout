@@ -74,9 +74,9 @@ const NO_OUTCOME = { fitScore: null, appliedAt: null, rejectedAt: null };
 describe("funnel", () => {
   it("counts every stage up to the furthest one reached", () => {
     const [row] = funnel([
-      { statuses: ["new", "applied", "interviewing", "rejected"], source: "lever", resume: "a", addedBy: "search", ...NO_OUTCOME },
-      { statuses: ["applied"], source: "lever", resume: "a", addedBy: "search", ...NO_OUTCOME },
-      { statuses: ["saved"], source: "lever", resume: "a", addedBy: "search", ...NO_OUTCOME },
+      { statuses: ["new", "applied", "interviewing", "rejected"], source: "lever", addedBy: "search", ...NO_OUTCOME },
+      { statuses: ["applied"], source: "lever", addedBy: "search", ...NO_OUTCOME },
+      { statuses: ["saved"], source: "lever", addedBy: "search", ...NO_OUTCOME },
     ]);
 
     expect(row.reached).toEqual({ applied: 2, interviewing: 1, offer: 0 });
@@ -85,19 +85,20 @@ describe("funnel", () => {
 
   it("counts applied jobs rejected now, not ones moved on after a rejection", () => {
     const [row] = funnel([
-      { statuses: ["rejected", "interviewing", "applied"], source: "lever", resume: "a", addedBy: "search", ...NO_OUTCOME },
-      { statuses: ["interviewing", "rejected", "applied"], source: "lever", resume: "a", addedBy: "search", ...NO_OUTCOME },
-      { statuses: ["applied"], source: "lever", resume: "a", addedBy: "search", ...NO_OUTCOME },
+      { statuses: ["rejected", "interviewing", "applied"], source: "lever", addedBy: "search", ...NO_OUTCOME },
+      { statuses: ["interviewing", "rejected", "applied"], source: "lever", addedBy: "search", ...NO_OUTCOME },
+      { statuses: ["applied"], source: "lever", addedBy: "search", ...NO_OUTCOME },
     ]);
 
     expect(row.rejected).toBe(1);
+    expect(row.progressed).toBe(1);
   });
 
   it("leaves out groups with no applications", () => {
     const rows = funnel(
       [
-        { statuses: ["applied"], source: "lever", resume: "a", addedBy: "search", ...NO_OUTCOME },
-        { statuses: ["saved"], source: "ashby", resume: "a", addedBy: "search", ...NO_OUTCOME },
+        { statuses: ["applied"], source: "lever", addedBy: "search", ...NO_OUTCOME },
+        { statuses: ["saved"], source: "ashby", addedBy: "search", ...NO_OUTCOME },
       ],
       (job) => job.source,
     );
@@ -108,9 +109,9 @@ describe("funnel", () => {
   it("groups jobs by who added them", () => {
     const rows = funnel(
       [
-        { statuses: ["applied", "interviewing"], source: "ashby", resume: "a", addedBy: "user", ...NO_OUTCOME },
-        { statuses: ["applied"], source: "manual", resume: "a", addedBy: "user", ...NO_OUTCOME },
-        { statuses: ["applied"], source: "lever", resume: "a", addedBy: "search", ...NO_OUTCOME },
+        { statuses: ["applied", "interviewing"], source: "ashby", addedBy: "user", ...NO_OUTCOME },
+        { statuses: ["applied"], source: "manual", addedBy: "user", ...NO_OUTCOME },
+        { statuses: ["applied"], source: "lever", addedBy: "search", ...NO_OUTCOME },
       ],
       (job) => job.addedBy,
     );
@@ -123,7 +124,7 @@ describe("funnel", () => {
 });
 
 describe("rejectionStats", () => {
-  const base = { source: "lever", resume: "a", addedBy: "search" } as const;
+  const base = { source: "lever", addedBy: "search" } as const;
 
   it("compares rejected jobs with the ones that reached an interview", () => {
     const stats = rejectionStats([

@@ -8,7 +8,7 @@ import { SectionCard } from "@/components/section-card";
 import { StatTile } from "@/components/stat-tile";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PageReady } from "@/components/web-vitals";
-import { FUNNEL_STAGES, GHOST_JOB_DAYS } from "@/lib/db";
+import { FUNNEL_STAGES, GHOST_JOB_DAYS, STATUS_LABELS } from "@/lib/db";
 import { PERCENT } from "@/lib/format";
 import {
   MIN_LABELED,
@@ -124,10 +124,9 @@ async function InsightsData() {
       >
         {overall ? (
           <>
-            <FunnelBars row={overall} />
-            <FunnelTable title="By how it was added" rows={funnel(funnelJobs, (job) => ADDED_BY_LABELS[job.addedBy])} />
-            <FunnelTable title="By source" rows={funnel(funnelJobs, (job) => SOURCE_LABELS[job.source] ?? job.source)} />
-            <FunnelTable title="By resume" rows={funnel(funnelJobs, (job) => job.resume)} />
+            <FunnelTiles row={overall} />
+            <FunnelRows title="By how it was added" rows={funnel(funnelJobs, (job) => ADDED_BY_LABELS[job.addedBy])} />
+            <FunnelRows title="By source" rows={funnel(funnelJobs, (job) => SOURCE_LABELS[job.source] ?? job.source)} />
           </>
         ) : (
           <p className="text-sm text-muted-foreground">No applications yet. Set a job to applied on the Tracker or Jobs.</p>
@@ -197,66 +196,67 @@ async function InsightsData() {
   );
 }
 
-/** The overall funnel and the rejected jobs as horizontal bars, each width relative to the jobs applied to. */
-function FunnelBars({ row }: { row: FunnelRow }) {
-  const applied = Math.max(1, row.reached.applied);
+/** The overall funnel: jobs reaching each stage and the rejected ones. */
+function FunnelTiles({ row }: { row: FunnelRow }) {
   return (
-    <ul className="space-y-2">
+    <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
       {FUNNEL_STAGES.map((stage) => (
-        <li key={stage} className="grid grid-cols-[6.5rem_1fr_2.5rem] items-center gap-3 text-sm">
-          <span className="capitalize text-muted-foreground">{stage}</span>
-          <div className="h-2.5 rounded-full bg-muted">
-            <div className="h-2.5 rounded-full bg-primary" style={{ width: `${(row.reached[stage] / applied) * 100}%` }} />
-          </div>
-          <span className="text-right tabular-nums">{row.reached[stage]}</span>
-        </li>
+        <StatTile key={stage} label={STATUS_LABELS[stage]} value={row.reached[stage]} />
       ))}
-      <li className="grid grid-cols-[6.5rem_1fr_2.5rem] items-center gap-3 text-sm">
-        <span className="text-muted-foreground">Rejected</span>
-        <div className="h-2.5 rounded-full bg-muted">
-          <div className="h-2.5 rounded-full bg-rose-500" style={{ width: `${(row.rejected / applied) * 100}%` }} />
-        </div>
-        <span className="text-right tabular-nums">{row.rejected}</span>
-      </li>
-    </ul>
+      <StatTile label="Rejected" value={row.rejected} />
+    </dl>
   );
 }
 
-/** One funnel table: jobs reaching each stage per row, the rejected ones, and the response rate. */
-function FunnelTable({ title, rows }: { title: string; rows: FunnelRow[] }) {
+/**
+ * One bar per group splitting its applied jobs into rejected, no answer yet and reached an interview, with each share
+ * as a percent and the jobs applied.
+ */
+function FunnelRows({ title, rows }: { title: string; rows: FunnelRow[] }) {
   return (
     <div className="mt-6">
       <h3 className="text-sm font-medium">{title}</h3>
-      <Table className="mt-1">
-        <TableHeader>
-          <TableRow>
-            <TableHead />
-            {FUNNEL_STAGES.map((stage) => (
-              <TableHead key={stage} className="text-right capitalize">
-                {stage}
-              </TableHead>
-            ))}
-            <TableHead className="text-right">Rejected</TableHead>
-            <TableHead className="text-right">Response rate</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((row) => (
-            <TableRow key={row.label}>
-              <TableCell>{row.label}</TableCell>
-              {FUNNEL_STAGES.map((stage) => (
-                <TableCell key={stage} className="text-right tabular-nums">
-                  {row.reached[stage]}
-                </TableCell>
-              ))}
-              <TableCell className="text-right tabular-nums">{row.rejected}</TableCell>
-              <TableCell className="text-right tabular-nums">
-                {row.responseRate === null ? "–" : PERCENT.format(row.responseRate)}
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+      <ul className="mt-2 space-y-3 sm:space-y-2">
+        {rows.map((row) => {
+          const applied = row.reached.applied;
+          const shares = [
+            { label: "rejected", count: row.rejected, bar: "bg-rose-500", text: "text-rose-600 dark:text-rose-400" },
+            {
+              label: "no answer",
+              count: applied - row.rejected - row.progressed,
+              bar: "bg-muted-foreground/30",
+              text: "text-muted-foreground",
+            },
+            {
+              label: "interviewing",
+              count: row.progressed,
+              bar: "bg-emerald-500",
+              text: "text-emerald-700 dark:text-emerald-400",
+            },
+          ].filter((share) => share.count > 0);
+          return (
+            <li
+              key={row.label}
+              className="grid gap-1.5 text-sm sm:grid-cols-[10rem_minmax(0,1fr)_16rem] sm:items-center sm:gap-3"
+            >
+              <span className="truncate text-muted-foreground">{row.label}</span>
+              <div className="flex h-2.5 overflow-hidden rounded-full bg-muted">
+                {shares.map((share) => (
+                  <div key={share.label} className={share.bar} style={{ width: `${(share.count / applied) * 100}%` }} />
+                ))}
+              </div>
+              <span className="text-xs tabular-nums sm:text-right">
+                {shares.map((share) => (
+                  <span key={share.label} className={share.text}>
+                    {PERCENT.format(share.count / applied)} {share.label} ·{" "}
+                  </span>
+                ))}
+                <span className="text-muted-foreground">{applied} applied</span>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
