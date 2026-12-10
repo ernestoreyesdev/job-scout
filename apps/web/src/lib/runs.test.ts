@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { AgentRunRow } from "@/lib/db";
-import { describeRun } from "@/lib/runs";
+import { describeRun, errorTitle } from "@/lib/runs";
 
 function run(kind: string, input: Record<string, unknown>): AgentRunRow {
   return {
@@ -50,5 +50,23 @@ describe("describeRun", () => {
     expect(describeRun(run("rescore", {})).title).toBe("Score Tracker jobs with current resume");
     expect(describeRun(run("rescore", { scope: "jobs" })).title).toBe("Score Jobs with current resume");
     expect(describeRun(run("import", { entries: ["a", "b"] }))).toEqual({ title: "Import companies", detail: " (2 entries)" });
+  });
+});
+
+describe("errorTitle", () => {
+  it("names known failures", () => {
+    const rejected = "AuthenticationError: Error code: 401 - {'type': 'error', 'error': {'type': 'authentication_error'}}";
+    const timeout = `Server error '500' for url '.../rpc/rank_postings' {"code":"57014","message":"canceling statement due to statement timeout"}`;
+
+    expect(errorTitle(rejected, null)).toBe("Anthropic key rejected");
+    expect(errorTitle(timeout, null)).toBe("Database query timed out");
+    expect(errorTitle("Could not load model BAAI/bge-small-en-v1.5 from any source.", null)).toBe("Embedding model didn't load");
+    expect(errorTitle("Stopped", "timed_out")).toBe("Run timed out");
+  });
+
+  it("shows the first line of other errors, cut short", () => {
+    expect(errorTitle("Board list changed\nmore detail", null)).toBe("Board list changed");
+    expect(errorTitle("x".repeat(100), null)).toBe(`${"x".repeat(79)}…`);
+    expect(errorTitle("", null)).toBe("No error message");
   });
 });

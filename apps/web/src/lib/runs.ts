@@ -45,3 +45,17 @@ export function describeSearch(input: Partial<SearchRuleInput>): { title: string
   ].filter(Boolean);
   return { title: input.company || "All companies", detail: parts.join(" · ") };
 }
+
+/** Longest title `errorTitle` gives an error it doesn't recognize. */
+const ERROR_TITLE_LENGTH = 80;
+
+/** A short title for a failed run's error and code: known failures by name, others by their first line. */
+export function errorTitle(error: string, code: string | null): string {
+  if (code === "timed_out") return "Run timed out";
+  if (code === "company_not_found") return "Company not found";
+  if (/\b401\b|authentication_error|invalid x-api-key/i.test(error)) return "Anthropic key rejected";
+  if (/57014|statement timeout/i.test(error)) return "Database query timed out";
+  if (/could not load model/i.test(error)) return "Embedding model didn't load";
+  const line = error.split("\n")[0].trim() || "No error message";
+  return line.length > ERROR_TITLE_LENGTH ? `${line.slice(0, ERROR_TITLE_LENGTH - 1)}…` : line;
+}

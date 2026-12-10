@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-react";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
@@ -11,6 +12,7 @@ import { BYTES_PER_MB, DAY_MS, STRONG_FIT_SCORE, type AdminStats } from "@/lib/d
 import { MIN_LABELED, PRICED_MODEL, accuracyByCut, runCost, summarizeCosts } from "@/lib/insights";
 import { ISO_DAY, PERCENT } from "@/lib/format";
 import { getAdminSource } from "@/lib/repository";
+import { errorTitle } from "@/lib/runs";
 import { cn } from "@/lib/utils";
 
 const DOLLARS = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -285,56 +287,96 @@ function HealthSection({ stats, names }: { stats: AdminStats; names: Map<string,
     }
   }
   const missing = stats.companies.filter((company) => company.missed_checks > 0).sort((a, b) => b.missed_checks - a.missed_checks);
-  const problems = [
-    ...[...unreachable.entries()].map(([board, seen]) => ({
-      key: `unreachable-${board}`,
-      name: names.get(board) ?? board,
-      board,
-      problem: `Couldn't be reached in ${seen.count} ${seen.count === 1 ? "search" : "searches"}, last ${ISO_DAY.format(new Date(seen.last))}`,
-    })),
-    ...missing.map((company) => ({
-      key: `missing-${company.source}/${company.board}`,
-      name: company.name,
-      board: `${company.source}/${company.board}`,
-      problem: `Board not found in ${company.missed_checks} ${company.missed_checks === 1 ? "search" : "searches"} in a row; removed at ${stats.max_missed_checks}`,
-    })),
-  ];
+  const groups = new Map<string, { title: string; kind: string; runs: AdminStats["runs"] }>();
+  for (const run of failed) {
+    const error = run.run_error?.detail ?? run.error ?? "";
+    const title = errorTitle(error, run.error_code);
+    const key = `${run.kind}|${title}`;
+    const group = groups.get(key) ?? { title, kind: run.kind, runs: [] };
+    group.runs.push(run);
+    groups.set(key, group);
+  }
 
   return (
     <SectionCard collapsible title="Health" description={`Problems over the last ${stats.days} days.`}>
       <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <StatTile label="Failed runs" value={failed.length} note={`of ${stats.runs.length} runs`} />
-        <StatTile label="Timed out" value={timedOut} note={`Stopped after ${RUN_TIME_LIMIT_MINUTES} minutes`} />
-        <StatTile label="Boards unreachable" value={unreachable.size} />
-        <StatTile label="Boards going missing" value={missing.length} />
+        <StatTile label="Failed runs" value={failed.length} note={`of ${stats.runs.length} runs`} tone={failed.length ? "rose" : undefined} />
+        <StatTile
+          label="Timed out"
+          value={timedOut}
+          note={`Stopped after ${RUN_TIME_LIMIT_MINUTES} minutes`}
+          tone={timedOut ? "rose" : undefined}
+        />
+        <StatTile label="Boards unreachable" value={unreachable.size} tone={unreachable.size ? "amber" : undefined} />
+        <StatTile label="Boards going missing" value={missing.length} tone={missing.length ? "amber" : undefined} />
       </dl>
-      <p className="mt-6 text-sm font-medium">Recent failures</p>
-      {failed.length === 0 ? (
+      <p className="mt-6 text-sm font-medium">Failures</p>
+      {groups.size === 0 ? (
         <p className="mt-2 text-sm text-muted-foreground">None.</p>
       ) : (
         <ul className="mt-2 divide-y rounded-lg border text-sm">
-          {failed.slice(0, RECENT_FAILURES).map((run) => (
-            <li key={run.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-3 py-2">
-              <span className="shrink-0 text-muted-foreground tabular-nums sm:w-24">{ISO_DAY.format(new Date(run.created_at))}</span>
-              <span className="shrink-0 capitalize">{run.kind}</span>
-              {run.error_code && (
-                <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{run.error_code.replace("_", " ")}</span>
-              )}
-              <span className="min-w-0 basis-full text-destructive sm:basis-0 sm:flex-1">{run.run_error?.detail ?? run.error ?? "No error message"}</span>
-            </li>
-          ))}
+          {[...groups.values()].slice(0, RECENT_FAILURES).map((group) => {
+            const [latest] = group.runs;
+            const days = [...new Set(group.runs.map((run) => ISO_DAY.format(new Date(run.created_at))))];
+            return (
+              <li key={`${group.kind}|${group.title}`}>
+                <details className="group">
+                  <summary className="flex cursor-pointer list-none items-center gap-2.5 px-3 py-2 [&::-webkit-details-marker]:hidden">
+                    <span aria-hidden className="size-2 shrink-0 rounded-full bg-destructive" />
+                    <span className="min-w-0 flex-1">
+                      {group.title} <span className="text-muted-foreground capitalize">· {group.kind}</span>
+                    </span>
+                    <ChevronDown aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+                  </summary>
+                  <div className="space-y-2 px-3 pb-3 pl-7.5">
+                    <p className="text-xs text-muted-foreground">
+                      {group.runs.length} {group.runs.length === 1 ? "time" : "times"} · {days.join(", ")}
+                      {latest.error_code && (
+                        <span className="ml-2 rounded-full bg-muted px-2 py-0.5">{latest.error_code.replace("_", " ")}</span>
+                      )}
+                    </p>
+                    <p className="rounded-md bg-muted/50 p-2 font-mono text-xs break-words whitespace-pre-wrap text-muted-foreground">
+                      {latest.run_error?.detail ?? latest.error ?? "No error message"}
+                    </p>
+                  </div>
+                </details>
+              </li>
+            );
+          })}
         </ul>
       )}
-      <p className="mt-6 text-sm font-medium">Problem boards</p>
-      {problems.length === 0 ? (
+      <p className="mt-6 text-sm font-medium">
+        Boards at risk <span className="font-normal text-muted-foreground">· removed after {stats.max_missed_checks} misses</span>
+      </p>
+      {unreachable.size + missing.length === 0 ? (
         <p className="mt-2 text-sm text-muted-foreground">None.</p>
       ) : (
         <ul className="mt-2 divide-y rounded-lg border text-sm">
-          {problems.map((row) => (
-            <li key={row.key} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-3 py-2">
-              <span className="font-medium">{row.name}</span>
-              <span className="font-mono text-xs text-muted-foreground">{row.board}</span>
-              <span className="ml-auto text-muted-foreground">{row.problem}</span>
+          {[...unreachable.entries()].map(([board, seen]) => (
+            <li key={`unreachable-${board}`} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-3 py-2">
+              <span className="font-medium">{names.get(board) ?? board}</span>
+              <span className="font-mono text-xs text-muted-foreground">{board.split("/")[0]}</span>
+              <span className="ml-auto text-muted-foreground">
+                Unreachable in {seen.count} {seen.count === 1 ? "search" : "searches"}, last {ISO_DAY.format(new Date(seen.last))}
+              </span>
+            </li>
+          ))}
+          {missing.map((company) => (
+            <li key={`missing-${company.source}/${company.board}`} className="flex items-center gap-3 px-3 py-2">
+              <span className="min-w-0 flex-1 truncate">
+                <span className="font-medium">{company.name}</span>{" "}
+                <span className="font-mono text-xs text-muted-foreground" title={`${company.source}/${company.board}`}>
+                  {company.source}
+                </span>
+              </span>
+              <span aria-hidden className="flex gap-1">
+                {Array.from({ length: stats.max_missed_checks }, (_, index) => (
+                  <span key={index} className={cn("size-2 rounded-full", index < company.missed_checks ? "bg-amber-500" : "bg-foreground/15")} />
+                ))}
+              </span>
+              <span className="w-12 text-right text-muted-foreground tabular-nums">
+                {company.missed_checks} of {stats.max_missed_checks}
+              </span>
             </li>
           ))}
         </ul>
