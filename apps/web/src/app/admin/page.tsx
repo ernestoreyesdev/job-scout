@@ -19,6 +19,8 @@ import { cn } from "@/lib/utils";
 const DOLLARS = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const ACTIVE_DAYS = 7;
 const CHART_DAYS = 14;
+const RATED_WEEKS = 8;
+const VERSION_DAYS = 30;
 const RECENT_FAILURES = 8;
 const BYTES_PER_KB = 1024;
 /** Values the agent, the workflows and Supabase set, shown in the page's text. */
@@ -649,12 +651,99 @@ function evalSummary(run: AdminStats["evals"][number]): string {
  * trends for drift, and the latest evaluation runs.
  */
 function ModelQualitySection({ stats }: { stats: AdminStats }) {
+  const week = stats.model_weeks.at(-1);
+  const before = stats.model_weeks.at(-2);
+  const current = stats.score_versions[0];
+  const failedCalls = week ? week.errors + week.broken : 0;
+  const recent = stats.model_weeks.slice(-RATED_WEEKS);
+  const cutoff = new Date(stats.generated_at).getTime() - VERSION_DAYS * DAY_MS;
+  const inUse = stats.prompt_versions.filter((row) => new Date(row.last).getTime() >= cutoff);
+  const latestEvals = stats.evals.filter((run, i, all) => all.findIndex((other) => other.eval === run.eval) === i);
   return (
     <SectionCard collapsible
       title="Model quality"
-      description="Each prompt gets a version from its text, so a change to a prompt or model shows up as a new row. Weeks start on Monday, in UTC."
+      description="The latest week's scoring and the versions in use. Weeks start on Monday, in UTC."
     >
-      <p className="text-sm font-medium">Prompt versions</p>
+      {week && <p className="mb-2 text-sm text-muted-foreground">Week of {week.week}{before && `, against the week of ${before.week}`}</p>}
+      <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <StatTile
+          label="Rated good"
+          value={week ? share(week.good, week.rated) : "–"}
+          note={before && before.rated > 0 && `was ${share(before.good, before.rated)}`}
+        />
+        <StatTile
+          label={`${STRONG_FIT_SCORE}+ that were good`}
+          value={current ? share(current.predicted_good_correct, current.predicted_good) : "–"}
+          note={current && current.predicted_good > 0 && `of ${current.predicted_good}`}
+        />
+        <StatTile label="Cost per search" value={week ? costPerSearch(week) : "–"} note={before && before.searches > 0 && `was ${costPerSearch(before)}`} />
+        <StatTile
+          label="Failed calls"
+          value={week ? share(failedCalls, week.calls) : "–"}
+          note={week && `${failedCalls} of ${week.calls.toLocaleString()} calls`}
+          tone={failedCalls > 0 ? "rose" : undefined}
+        />
+      </dl>
+
+      {recent.length > 0 && (
+        <div className="mt-6">
+          <p className="text-sm font-medium">Rated good, last {RATED_WEEKS} weeks</p>
+          <div className="mt-3 flex h-20 items-end gap-1.5" role="img" aria-label={`Share of rated jobs marked good over the last ${RATED_WEEKS} weeks`}>
+            {recent.map((row) => (
+              <div key={row.week} className="flex h-full flex-1 flex-col justify-end" title={`${row.week}: ${share(row.good, row.rated)} of ${row.rated} rated`}>
+                {row.rated > 0 ? (
+                  <div
+                    className={cn("rounded-t-sm", row === week ? "bg-primary" : "bg-primary/30")}
+                    style={{ height: `${(row.good / row.rated) * 100}%` }}
+                  />
+                ) : (
+                  <div className="h-px bg-border" />
+                )}
+              </div>
+            ))}
+          </div>
+          <div className="mt-1 flex justify-between text-xs text-muted-foreground">
+            <span>{recent[0].week}</span>
+            <span>{recent.at(-1)!.week}</span>
+          </div>
+        </div>
+      )}
+
+      <p className="mt-6 text-sm font-medium">Versions in use</p>
+      {inUse.length === 0 ? (
+        <p className="mt-1 text-sm text-muted-foreground">No calls in the last {VERSION_DAYS} days.</p>
+      ) : (
+        <ul className="mt-1 divide-y text-sm">
+          {inUse.map((row) => (
+            <li key={`${row.step}-${row.prompt_version}-${row.model}`} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-2">
+              <span className="w-20">{STEP_LABELS[row.step] ?? row.step}</span>
+              <span className="font-mono text-xs">{row.prompt_version ?? "before versions"}</span>
+              <span className="font-mono text-xs text-muted-foreground">{row.model}</span>
+              <span className="ml-auto text-xs text-muted-foreground tabular-nums">since {row.first.slice(0, 10)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <p className="mt-6 text-sm font-medium">Latest evals</p>
+      {latestEvals.length === 0 ? (
+        <p className="mt-1 text-sm text-muted-foreground">No evaluation runs yet. They run every {EVAL_DAY}, or by hand from the Evals workflow.</p>
+      ) : (
+        <ul className="mt-1 divide-y text-sm">
+          {latestEvals.map((run) => (
+            <li key={run.eval} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-2">
+              <span className="font-medium">{EVAL_LABELS[run.eval] ?? run.eval}</span>
+              <span className="min-w-0 flex-1 text-xs text-muted-foreground">{evalSummary(run)}</span>
+              <span className="text-xs text-muted-foreground tabular-nums">{run.created_at.slice(0, 10)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <details className="mt-6">
+      <summary className="cursor-pointer text-sm font-medium">Full history</summary>
+      <p className="mt-4 text-sm font-medium">Prompt versions</p>
+      <p className="mt-1 text-xs text-muted-foreground">Each prompt gets a version from its text, so a change to a prompt or model shows up as a new row.</p>
       {stats.prompt_versions.length === 0 ? (
         <p className="mt-1 text-sm text-muted-foreground">No versioned calls yet. Calls record their prompt version from now on.</p>
       ) : (
@@ -738,13 +827,13 @@ function ModelQualitySection({ stats }: { stats: AdminStats }) {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {stats.model_weeks.map((row) => {
+            {[...stats.model_weeks].reverse().map((row) => {
               const problems = row.errors + row.broken;
               return (
                 <TableRow key={row.week}>
                   <TableCell className="tabular-nums">{row.week}</TableCell>
                   <TableCell className="text-right tabular-nums">{row.searches}</TableCell>
-                  <TableCell className="text-right tabular-nums">{row.searches ? DOLLARS.format(runCost(row.search_usage) / row.searches) : "–"}</TableCell>
+                  <TableCell className="text-right tabular-nums">{costPerSearch(row)}</TableCell>
                   <TableCell className="text-right tabular-nums">{row.calls.toLocaleString()}</TableCell>
                   <TableCell className={cn("text-right tabular-nums", problems > 0 && "text-destructive")}>{share(problems, row.calls)}</TableCell>
                   <TableCell className="text-right tabular-nums">{row.median_ms === null ? "–" : seconds(row.median_ms)}</TableCell>
@@ -788,6 +877,7 @@ function ModelQualitySection({ stats }: { stats: AdminStats }) {
           </TableBody>
         </Table>
       )}
+      </details>
     </SectionCard>
   );
 }
@@ -814,4 +904,8 @@ async function StorageNote({ boards }: { boards: number }) {
 /** Milliseconds between two timestamps. */
 function durationMs(start: string, end: string): number {
   return new Date(end).getTime() - new Date(start).getTime();
+}
+
+function costPerSearch(row: AdminStats["model_weeks"][number]): string {
+  return row.searches ? DOLLARS.format(runCost(row.search_usage) / row.searches) : "–";
 }
