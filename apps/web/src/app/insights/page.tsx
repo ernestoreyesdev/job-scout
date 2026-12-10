@@ -148,7 +148,7 @@ async function InsightsData() {
         )}
       </SectionCard>
 
-      <div className="grid items-start gap-6 md:grid-cols-2">
+      <div className="grid gap-6 md:grid-cols-2">
         <SectionCard
           collapsible
           icon={CircleX}
@@ -166,10 +166,9 @@ async function InsightsData() {
           collapsible
           icon={Ghost}
           title="Possible ghost jobs"
-          description={`Postings still listed ${GHOST_JOB_DAYS}+ days after they went up, or reposted.`}
         >
           <dl>
-            <Figure value={aging} note={`${aging === 1 ? "job is" : "jobs are"} flagged on the Tracker and Jobs.`} />
+            <Figure value={aging} note={`Listed ${GHOST_JOB_DAYS}+ days or reposted, flagged on the Tracker and Jobs`} />
           </dl>
         </SectionCard>
       </div>
@@ -315,7 +314,7 @@ function FunnelRows({ title, rows }: { title: string; rows: FunnelRow[] }) {
 /** Headline rejection numbers. */
 function RejectionNumbers({ stats }: { stats: RejectionStats }) {
   return (
-    <dl className="flex flex-wrap gap-x-8 gap-y-4">
+    <dl className="grid grid-cols-3 gap-4">
       <Figure
         value={stats.rejected}
         note={
@@ -343,8 +342,8 @@ function RejectionNumbers({ stats }: { stats: RejectionStats }) {
 /** One number with a short note under it. */
 function Figure({ value, note }: { value: ReactNode; note: string }) {
   return (
-    <div className="flex flex-col-reverse">
-      <dt className="mt-0.5 max-w-56 text-xs text-muted-foreground">{note}</dt>
+    <div className="flex flex-col-reverse justify-end">
+      <dt className="mt-0.5 text-xs text-muted-foreground">{note}</dt>
       <dd className="text-2xl font-semibold tabular-nums">{value}</dd>
     </div>
   );
