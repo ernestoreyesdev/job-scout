@@ -47,7 +47,7 @@ export const MIN_PATTERN_REJECTIONS = 3;
 /** A still-listed posting this many days old is flagged as a possible ghost job. */
 export const GHOST_JOB_DAYS = 60;
 
-/** The most years of experience a user can enter; the database checks the same number. */
+/** The most years of experience a user can enter. */
 export const MAX_YEARS_EXPERIENCE = 60;
 
 /** The "Posted in N days" filter keeps jobs posted this many days ago or less. */

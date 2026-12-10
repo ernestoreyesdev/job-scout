@@ -12,7 +12,7 @@ import { useAction } from "@/lib/use-action";
 
 const SELECT = "h-9 w-full rounded-lg border border-input bg-transparent px-2 text-sm shadow-xs";
 
-/** The user's answers to posting requirements; each can be left unanswered. */
+/** The user's answers to posting requirements; each can be left unanswered. The form remounts when saved answers change. */
 export function RequirementsForm({ requirements }: { requirements: Requirements }) {
   const { run, pending, error } = useAction();
   const [saved, setSaved] = useState(false);
@@ -23,7 +23,12 @@ export function RequirementsForm({ requirements }: { requirements: Requirements 
   }
 
   return (
-    <form action={save} className="space-y-4">
+    <form
+      key={[requirements.years_experience, requirements.needs_sponsorship, requirements.has_clearance].join()}
+      action={save}
+      onChange={() => setSaved(false)}
+      className="space-y-4"
+    >
       <div className="grid gap-4 sm:grid-cols-3">
         <div className="grid gap-1.5">
           <Label htmlFor="years_experience">Years of experience</Label>

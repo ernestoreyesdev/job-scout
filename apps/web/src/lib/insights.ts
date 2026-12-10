@@ -244,10 +244,11 @@ export function fitBand(job: FunnelJob): string {
   return FIT_BANDS[job.fitScore >= STRONG_FIT_SCORE ? 0 : job.fitScore >= POSSIBLE_FIT_SCORE ? 1 : 2];
 }
 
-/** How old a job's posting was when it was applied to; unknown without both dates. */
+/** How old a job's posting was when it was applied to; unknown without both dates or when it was posted after. */
 export function postingAgeBand(job: FunnelJob): string {
   if (!job.postedAt || !job.appliedAt) return POSTING_AGE_BANDS[3];
   const days = (Date.parse(job.appliedAt) - Date.parse(job.postedAt)) / DAY_MS;
+  if (days < 0) return POSTING_AGE_BANDS[3];
   return POSTING_AGE_BANDS[days < RECENT_POSTING_DAYS ? 0 : days < 14 ? 1 : 2];
 }
 
