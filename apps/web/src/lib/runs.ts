@@ -3,6 +3,7 @@ import { WORKPLACE_LABELS, type RunSummary, type RescoreScope, type SearchRuleIn
 /** One-line description of what a run did: the search rule, the re-score or the import. */
 export function describeRun(run: RunSummary): { title: string; detail: string } {
   if (run.kind === "rescore") {
+    if ((run.input as { application_id?: string | null }).application_id) return { title: "Score the added job", detail: "" };
     return { title: `Score ${rescoreScope(run) === "jobs" ? "Jobs" : "Tracker jobs"} with current resume`, detail: "" };
   }
   if (run.kind === "import") {

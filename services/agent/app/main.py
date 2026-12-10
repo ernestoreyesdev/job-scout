@@ -253,6 +253,7 @@ def run_rescore(run_id: str, body: RescoreRequest, user: CurrentUser, settings: 
             service=service,
             report=report,
             scope=body.scope,
+            application_id=body.application_id,
             timings=timings,
         )
         if len(scored) == 1:

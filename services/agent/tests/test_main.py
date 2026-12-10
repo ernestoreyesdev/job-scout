@@ -431,7 +431,7 @@ def test_a_rescore_saves_which_page_it_scores(monkeypatch: pytest.MonkeyPatch):
 
     main.start_rescore(main.RescoreRequest(scope="jobs"), fake_user(id="user-1", access_token="t"), fake_settings(), background)
 
-    assert ("agent_runs", {"user_id": "user-1", "kind": "rescore", "input": {"scope": "jobs"}}) in db.inserts
+    assert ("agent_runs", {"user_id": "user-1", "kind": "rescore", "input": {"scope": "jobs", "application_id": None}}) in db.inserts
     [task] = background.tasks
     assert task.args[1] == main.RescoreRequest(scope="jobs")
 

@@ -564,27 +564,32 @@ def rescore(
     service: Rest,
     report: Callable[[str], None],
     scope: RescoreScope,
+    application_id: str | None = None,
     describer: Callable[[Posting], str] = describe,
     embed: Callable[[list[str]], list[list[float]]] = embed_jobs,
     timings: dict[str, int] | None = None,
 ) -> list[Posting]:
     """
     Scores the jobs on the user's Tracker or on Jobs, as `scope` says, that
-    were scored against another resume or not scored at all. Their status,
-    notes and place on the Tracker stay as they are. Returns the jobs it scored.
+    were scored against another resume or not scored at all, or only the job
+    `application_id` names. Their status, notes and place on the Tracker stay as they are. Returns the jobs it scored.
     """
     rows = user.select(
         "applications",
         {
             "select": f"posting_id,{EDITED_FIELDS},posting:postings({','.join(Posting.model_fields)})",
             "and": f"(or(resume_id.is.null,resume_id.neq.{resume_id}),{RESCORE_SCOPES[scope]})",
+            **({"id": f"eq.{application_id}"} if application_id else {}),
         },
     )
     todo = [(row["posting_id"], with_edits(row)) for row in rows]
     if not todo:
         report("Every job is already scored with your current resume.")
         return []
-    report("Scoring jobs against your resume…")
+    if application_id:
+        report(f"Scoring {todo[0][1].title} at {todo[0][1].company} against your resume…")
+    else:
+        report("Scoring jobs against your resume…")
     todo = with_descriptions(todo, service, describer)
     with timed(timings, "examples"):
         examples = labeled_examples(user, service, todo, embed, label_counts(user))

@@ -295,7 +295,7 @@ export type AddJobResult = ActionResult & {
  * `certain`, or may be, by company and title; `add_anyway` in the form adds it in the second case.
  */
 export async function addOutsideJob(formData: FormData): Promise<AddJobResult> {
-  let message = "Added to Jobs. Scoring started.";
+  let message = "Added to Jobs. Scoring it now.";
   let needsDetails = false;
   let duplicate: AddJobResult["duplicate"];
   const result = await run("/jobs", async () => {
@@ -317,8 +317,9 @@ export async function addOutsideJob(formData: FormData): Promise<AddJobResult> {
       description: text(formData.get("description")) || null,
       add_anyway: formData.get("add_anyway") === "true",
     };
+    let applicationId: string;
     try {
-      await callAgent("/applications/outside", { method: "POST", body });
+      ({ application_id: applicationId } = await callAgent<{ application_id: string }>("/applications/outside", { method: "POST", body }));
     } catch (error) {
       needsDetails = error instanceof AgentError && error.code === JOB_LINK_UNREADABLE;
       const certain = error instanceof AgentError && error.code === JOB_ALREADY_ADDED;
@@ -330,7 +331,7 @@ export async function addOutsideJob(formData: FormData): Promise<AddJobResult> {
       throw error;
     }
     try {
-      await callAgent("/runs/rescore", { method: "POST", body: { scope: "jobs" } });
+      await callAgent("/runs/rescore", { method: "POST", body: { scope: "jobs", application_id: applicationId } });
     } catch (error) {
       unstable_rethrow(error);
       message = `Added to Jobs, but scoring didn't start: ${error instanceof Error ? error.message : "try Rescore later."}`;

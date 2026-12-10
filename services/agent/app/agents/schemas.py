@@ -230,9 +230,10 @@ RescoreScope = Literal["tracker", "jobs"]
 
 
 class RescoreRequest(BaseModel):
-    """Which page's jobs a rescore scores: the Tracker's or the ones on Jobs."""
+    """Which page's jobs a rescore scores: the Tracker's or the ones on Jobs, or only the job `application_id` names."""
 
     scope: RescoreScope
+    application_id: str | None = None
 
 
 class LearnedLesson(BaseModel):

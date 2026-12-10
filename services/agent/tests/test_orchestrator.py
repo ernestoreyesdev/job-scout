@@ -1553,3 +1553,28 @@ def test_a_refresh_keeps_the_name_an_admin_gave_a_company():
     [rows] = service.inserted("companies")
     assert rows[0]["name"] == "Acme Corp"
     assert ("companies", {"select": "source,board,name", "name_edited_at": "not.is.null"}) in service.selects
+
+
+def test_rescore_of_one_job_picks_only_that_job():
+    selects: list[dict[str, str]] = []
+
+    class OneJobRest(FakeRest):
+        def select(self, table: str, params: dict[str, str]) -> list[dict[str, Any]]:
+            selects.append(params)
+            return []
+
+    orchestrator.rescore(
+        client=SimpleNamespace(beta=SimpleNamespace(messages=FakeMessages(set()))),
+        settings=SETTINGS,
+        resume_id="resume-2",
+        resume_text="r",
+        user_id="user-1",
+        user=OneJobRest(),
+        service=FakeRest(),
+        report=lambda message: None,
+        scope="jobs",
+        application_id="app-1",
+    )
+
+    [params] = selects
+    assert params["id"] == "eq.app-1"
