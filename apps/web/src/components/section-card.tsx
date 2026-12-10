@@ -1,4 +1,4 @@
-import { ChevronDown, type LucideIcon } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { TONES, type Tone } from "@/lib/tones";
@@ -6,28 +6,35 @@ import { cn } from "@/lib/utils";
 
 /**
  * A titled card that groups one part of a page, with an optional colored icon badge beside the title. A collapsible card
- * starts open and folds to its title when the title is clicked.
+ * starts open and folds to its title when the title is clicked; given `open` and `onToggle`, its parent decides.
  */
 export function SectionCard({
   title,
   description,
   collapsible = false,
-  icon: Icon,
+  icon,
   tone = "gray",
+  open = true,
+  onToggle,
   children,
 }: {
   title: string;
   description?: ReactNode;
   collapsible?: boolean;
-  icon?: LucideIcon;
+  icon?: ReactNode;
   tone?: Tone;
+  open?: boolean;
+  onToggle?: (open: boolean) => void;
   children: ReactNode;
 }) {
   const heading = (
     <div className="flex min-w-0 items-start gap-3">
-      {Icon && (
-        <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg", TONES[tone])}>
-          <Icon aria-hidden className="size-4.5" />
+      {icon && (
+        <span
+          aria-hidden
+          className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg [&>svg]:size-4.5", TONES[tone])}
+        >
+          {icon}
         </span>
       )}
       <div className="min-w-0">
@@ -40,7 +47,11 @@ export function SectionCard({
 
   if (collapsible) {
     return (
-      <details open className={cn("group", cardClass)}>
+      <details
+        open={open}
+        onToggle={onToggle && ((event) => onToggle(event.currentTarget.open))}
+        className={cn("group", cardClass)}
+      >
         <summary className="flex cursor-pointer list-none items-start justify-between gap-3 [&::-webkit-details-marker]:hidden">
           {heading}
           <ChevronDown

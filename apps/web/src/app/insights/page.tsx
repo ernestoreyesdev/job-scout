@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { Suspense, type ReactNode } from "react";
 
 import { AccuracyBars, AccuracyTable } from "@/components/accuracy-table";
+import { CollapsiblePair } from "@/components/collapsible-pair";
 import { Lessons } from "@/components/lessons";
 import { RejectionPatterns } from "@/components/rejection-patterns";
 import { SectionCard } from "@/components/section-card";
@@ -99,7 +100,7 @@ async function InsightsData() {
 
       <SectionCard
         collapsible
-        icon={ChartColumn}
+        icon={<ChartColumn />}
         tone="blue"
         title="Scoring accuracy"
         description="From the jobs you marked with thumbs up or down. Precision is how often a job at or above the cut is one you marked good; recall is how many of your good jobs reached it."
@@ -122,7 +123,7 @@ async function InsightsData() {
 
       <SectionCard
         collapsible
-        icon={Lightbulb}
+        icon={<Lightbulb />}
         tone="violet"
         title="What Job Scout has learned"
         description="Scoring weighs these preferences, learned from your ratings and applications. Ones you write count as firm rules."
@@ -132,7 +133,7 @@ async function InsightsData() {
 
       <SectionCard
         collapsible
-        icon={Send}
+        icon={<Send />}
         tone="teal"
         title="Applications"
         description="How far your applications got, from the status history on Jobs. A job counts for every stage up to the furthest it reached."
@@ -148,34 +149,33 @@ async function InsightsData() {
         )}
       </SectionCard>
 
-      <div className="grid gap-6 md:grid-cols-2">
-        <SectionCard
-          collapsible
-          icon={CircleX}
-          tone="rose"
-          title="Rejected applications"
-        >
-          {rejections.rejected ? (
-            <RejectionNumbers stats={rejections} />
-          ) : (
-            <p className="text-sm text-muted-foreground">No rejected applications yet.</p>
-          )}
-        </SectionCard>
-
-        <SectionCard
-          collapsible
-          icon={Ghost}
-          title="Possible ghost jobs"
-        >
-          <dl>
-            <Figure value={aging} note={`Listed ${GHOST_JOB_DAYS}+ days or reposted, flagged on the Tracker and Jobs`} />
-          </dl>
-        </SectionCard>
-      </div>
+      <CollapsiblePair
+        cards={[
+          {
+            icon: <CircleX />,
+            tone: "rose",
+            title: "Rejected applications",
+            children: rejections.rejected ? (
+              <RejectionNumbers stats={rejections} />
+            ) : (
+              <p className="text-sm text-muted-foreground">No rejected applications yet.</p>
+            ),
+          },
+          {
+            icon: <Ghost />,
+            title: "Possible ghost jobs",
+            children: (
+              <dl>
+                <Figure value={aging} note={`Listed ${GHOST_JOB_DAYS}+ days or reposted, flagged on the Tracker and Jobs`} />
+              </dl>
+            ),
+          },
+        ]}
+      />
 
       <SectionCard
         collapsible
-        icon={TriangleAlert}
+        icon={<TriangleAlert />}
         tone="amber"
         title="Why applications may be failing"
         description="Issues shared by several rejected applications, what to try for each, and the roles they affected. Inferred from the postings and your resume."
@@ -185,7 +185,7 @@ async function InsightsData() {
 
       <SectionCard
         collapsible
-        icon={Compass}
+        icon={<Compass />}
         tone="teal"
         title="Where your jobs come from"
         description="Every job scored for you, by the system it came from."
