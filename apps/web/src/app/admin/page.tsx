@@ -655,9 +655,11 @@ function ModelQualitySection({ stats }: { stats: AdminStats }) {
   const before = stats.model_weeks.at(-2);
   const current = stats.score_versions[0];
   const failedCalls = week ? week.errors + week.broken : 0;
-  const recent = stats.model_weeks.slice(-RATED_WEEKS);
+  const recent = stats.model_weeks.filter((row) => row.rated > 0).slice(-RATED_WEEKS);
   const cutoff = new Date(stats.generated_at).getTime() - VERSION_DAYS * DAY_MS;
-  const inUse = stats.prompt_versions.filter((row) => new Date(row.last).getTime() >= cutoff);
+  const inUse = stats.prompt_versions
+    .filter((row) => new Date(row.last).getTime() >= cutoff)
+    .filter((row, i, all) => all.findIndex((other) => other.step === row.step) === i);
   const latestEvals = stats.evals.filter((run, i, all) => all.findIndex((other) => other.eval === run.eval) === i);
   return (
     <SectionCard collapsible
@@ -687,25 +689,19 @@ function ModelQualitySection({ stats }: { stats: AdminStats }) {
 
       {recent.length > 0 && (
         <div className="mt-6">
-          <p className="text-sm font-medium">Rated good, last {RATED_WEEKS} weeks</p>
-          <div className="mt-3 flex h-20 items-end gap-1.5" role="img" aria-label={`Share of rated jobs marked good over the last ${RATED_WEEKS} weeks`}>
+          <p className="text-sm font-medium">Rated good by week</p>
+          <ul className="mt-3 flex gap-3 overflow-x-auto">
             {recent.map((row) => (
-              <div key={row.week} className="flex h-full flex-1 flex-col justify-end" title={`${row.week}: ${share(row.good, row.rated)} of ${row.rated} rated`}>
-                {row.rated > 0 ? (
-                  <div
-                    className={cn("rounded-t-sm", row === week ? "bg-primary" : "bg-primary/30")}
-                    style={{ height: `${(row.good / row.rated) * 100}%` }}
-                  />
-                ) : (
-                  <div className="h-px bg-border" />
-                )}
-              </div>
+              <li key={row.week} className="flex w-20 shrink-0 flex-col items-center text-xs">
+                <span className="font-medium tabular-nums">{share(row.good, row.rated)}</span>
+                <div aria-hidden className="mt-1 flex h-16 w-full items-end rounded-sm bg-muted/50">
+                  <div className={cn("w-full rounded-sm", row === week ? "bg-primary" : "bg-primary/40")} style={{ height: `${(row.good / row.rated) * 100}%` }} />
+                </div>
+                <span className="mt-1 text-muted-foreground tabular-nums">{row.week.slice(5)}</span>
+                <span className="text-muted-foreground">of {row.rated}</span>
+              </li>
             ))}
-          </div>
-          <div className="mt-1 flex justify-between text-xs text-muted-foreground">
-            <span>{recent[0].week}</span>
-            <span>{recent.at(-1)!.week}</span>
-          </div>
+          </ul>
         </div>
       )}
 
@@ -716,7 +712,7 @@ function ModelQualitySection({ stats }: { stats: AdminStats }) {
         <ul className="mt-1 divide-y text-sm">
           {inUse.map((row) => (
             <li key={`${row.step}-${row.prompt_version}-${row.model}`} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-2">
-              <span className="w-20">{STEP_LABELS[row.step] ?? row.step}</span>
+              <span className="w-36">{STEP_LABELS[row.step] ?? row.step}</span>
               <span className="font-mono text-xs">{row.prompt_version ?? "before versions"}</span>
               <span className="font-mono text-xs text-muted-foreground">{row.model}</span>
               <span className="ml-auto text-xs text-muted-foreground tabular-nums">since {row.first.slice(0, 10)}</span>
