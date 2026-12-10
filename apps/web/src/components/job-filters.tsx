@@ -83,7 +83,7 @@ export function JobListFilters({
           Filters
           {active > 0 && <span className="rounded-full bg-sky-600 px-1.5 text-xs text-white">{active}</span>}
         </PopoverTrigger>
-        <PopoverContent>
+        <PopoverContent side="bottom" avoidCollisions={false}>
           <form method="get" action={basePath} className="grid gap-3 text-sm">
             {query.rated && <input type="hidden" name="view" value="rated" />}
             <input type="hidden" name="sort" value={query.sort} />
