@@ -24,7 +24,7 @@ export async function callAgent<T>(path: string, init: { method: string; body?: 
       cache: "no-store",
     });
   } catch {
-    throw new Error("The agent service is not reachable.");
+    throw new Error("Job Scout can't be reached right now. Try again in a few minutes.");
   }
 
   if (!response.ok) {
@@ -55,7 +55,7 @@ export class AgentError extends Error {
 
 /**
  * The AgentError for an error response's status and body: its message, or the
- * first field that failed the agent's checks, and its code and job when it sent them.
+ * first field that failed the agent's checks, else a general one for the status, and its code and job when it sent them.
  */
 export function agentError(status: number, body: unknown): AgentError {
   const { detail, code, application_id } = (body ?? {}) as { detail?: unknown; code?: unknown; application_id?: unknown };
@@ -65,8 +65,10 @@ export function agentError(status: number, body: unknown): AgentError {
     typeof detail === "string"
       ? detail
       : typeof problem?.msg === "string"
-        ? `${typeof field === "string" ? `${field}: ` : ""}${problem.msg}`
-        : `Agent request failed (${status}).`;
+        ? `Check the ${typeof field === "string" ? field.replaceAll("_", " ") : "details"} and try again.`
+        : status >= 500
+          ? "Job Scout ran into a problem. Try again in a few minutes."
+          : "This couldn't be completed. Try again.";
   return new AgentError(
     message,
     status,

@@ -15,15 +15,16 @@ describe("agentError", () => {
     expect(agentError(409, body).applicationId).toBe("app-1");
   });
 
-  it("reads a failed field check as its field and problem, without a code", () => {
+  it("names the field that failed the agent's checks, without a code", () => {
     const body = { detail: [{ loc: ["body", "title"], msg: "String should have at most 300 characters", type: "string_too_long" }] };
 
     const error = agentError(422, body);
 
-    expect([error.message, error.code]).toEqual(["title: String should have at most 300 characters", null]);
+    expect([error.message, error.code]).toEqual(["Check the title and try again.", null]);
   });
 
-  it("falls back to the status when the body says nothing", () => {
-    expect(agentError(502, undefined).message).toBe("Agent request failed (502).");
+  it("falls back to a general message for the status when the body says nothing", () => {
+    expect(agentError(502, undefined).message).toBe("Job Scout ran into a problem. Try again in a few minutes.");
+    expect(agentError(400, undefined).message).toBe("This couldn't be completed. Try again.");
   });
 });
