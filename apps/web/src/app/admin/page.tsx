@@ -1,6 +1,6 @@
 import { ChevronDown } from "lucide-react";
 import type { Metadata } from "next";
-import { Suspense } from "react";
+import { Fragment, Suspense } from "react";
 
 import { AccuracyTable } from "@/components/accuracy-table";
 import { CopyButton } from "@/components/copy-button";
@@ -59,6 +59,7 @@ const STEP_LABELS: Record<string, string> = {
   gap_analysis: "Gap analysis",
   rejection_patterns: "Rejection patterns",
   lessons: "Learning preferences",
+  job_pdf: "Job PDF",
   other: "Other",
 };
 const EVAL_LABELS: Record<string, string> = {
@@ -193,6 +194,8 @@ async function AdminData() {
       </SectionCard>
 
       <ModelQualitySection stats={stats} />
+      <ModelVersionsSection stats={stats} />
+      <ModelEvalsSection stats={stats} />
 
       <SectionCard collapsible title="Users" description="Accounts as counts only; no stats are kept per user.">
         <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -608,22 +611,7 @@ function share(part: number, whole: number): string {
 
 /** One line for an evaluation run's results, from the numbers each eval saves. */
 function evalSummary(run: AdminStats["evals"][number]): string {
-  const metrics = run.metrics as {
-    skipped?: string;
-    held_out?: number;
-    arms?: Record<string, { auc: number }>;
-    methods?: Record<string, { passing: number; scored: number }>;
-    cut?: number;
-    cases?: number;
-    resisted?: number;
-    largest_shift?: number;
-    jobs?: number;
-    repeats?: number;
-    mean_spread?: number;
-    largest_spread?: number;
-    label_flips?: Record<string, number>;
-    steadied?: { mean_spread: number; label_flips: Record<string, number> };
-  };
+  const metrics = run.metrics as EvalMetrics;
   if (metrics.skipped) return `Skipped: ${metrics.skipped}`;
   if (metrics.arms) {
     const arms = Object.entries(metrics.arms).map(([name, arm]) => `${name} AUC ${arm.auc.toFixed(2)}`);
@@ -646,27 +634,22 @@ function evalSummary(run: AdminStats["evals"][number]): string {
   return "–";
 }
 
-/**
- * The AI's quality and cost over time: prompt versions in use, fit scores checked against ratings per version, weekly
- * trends for drift, and the latest evaluation runs.
- */
+/** How scoring did in the latest week, its rated good trend, and every week's numbers. */
 function ModelQualitySection({ stats }: { stats: AdminStats }) {
   const week = stats.model_weeks.at(-1);
   const before = stats.model_weeks.at(-2);
   const current = stats.score_versions[0];
   const failedCalls = week ? week.errors + week.broken : 0;
   const recent = stats.model_weeks.filter((row) => row.rated > 0).slice(-RATED_WEEKS);
-  const cutoff = new Date(stats.generated_at).getTime() - VERSION_DAYS * DAY_MS;
-  const inUse = stats.prompt_versions
-    .filter((row) => new Date(row.last).getTime() >= cutoff)
-    .filter((row, i, all) => all.findIndex((other) => other.step === row.step) === i);
-  const latestEvals = stats.evals.filter((run, i, all) => all.findIndex((other) => other.eval === run.eval) === i);
   return (
     <SectionCard collapsible
       title="Model quality"
-      description="The latest week's scoring and the versions in use. Weeks start on Monday, in UTC."
+      description={
+        week
+          ? `Week of ${week.week}${before ? `, against the week of ${before.week}` : ""}. Weeks start on Monday, in UTC.`
+          : "Weeks start on Monday, in UTC."
+      }
     >
-      {week && <p className="mb-2 text-sm text-muted-foreground">Week of {week.week}{before && `, against the week of ${before.week}`}</p>}
       <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatTile
           label="Rated good"
@@ -690,190 +673,62 @@ function ModelQualitySection({ stats }: { stats: AdminStats }) {
       {recent.length > 0 && (
         <div className="mt-6">
           <p className="text-sm font-medium">Rated good by week</p>
-          <ul className="mt-3 flex gap-3 overflow-x-auto">
+          <ul className="mt-3 flex gap-2">
             {recent.map((row) => (
-              <li key={row.week} className="flex w-20 shrink-0 flex-col items-center text-xs">
-                <span className="font-medium tabular-nums">{share(row.good, row.rated)}</span>
-                <div aria-hidden className="mt-1 flex h-16 w-full items-end rounded-sm bg-muted/50">
-                  <div className={cn("w-full rounded-sm", row === week ? "bg-primary" : "bg-primary/40")} style={{ height: `${(row.good / row.rated) * 100}%` }} />
+              <li key={row.week} className="flex min-w-0 flex-1 flex-col items-center text-center text-xs">
+                <span className="text-sm font-medium tabular-nums">{share(row.good, row.rated)}</span>
+                <div aria-hidden className="mt-1 flex h-24 w-full items-end rounded-md bg-muted/50">
+                  <div
+                    className={cn("w-full rounded-md", row === week ? "bg-primary" : "bg-primary/40")}
+                    style={{ height: `${(row.good / row.rated) * 100}%` }}
+                  />
                 </div>
-                <span className="mt-1 text-muted-foreground tabular-nums">{row.week.slice(5)}</span>
-                <span className="text-muted-foreground">of {row.rated}</span>
+                <span className="mt-1 text-muted-foreground tabular-nums">
+                  {row.week} <span className="whitespace-nowrap">· of {row.rated}</span>
+                </span>
               </li>
             ))}
           </ul>
         </div>
       )}
 
-      <p className="mt-6 text-sm font-medium">Versions in use</p>
-      {inUse.length === 0 ? (
-        <p className="mt-1 text-sm text-muted-foreground">No calls in the last {VERSION_DAYS} days.</p>
-      ) : (
-        <ul className="mt-1 divide-y text-sm">
-          {inUse.map((row) => (
-            <li key={`${row.step}-${row.prompt_version}-${row.model}`} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-2">
-              <span className="w-36">{STEP_LABELS[row.step] ?? row.step}</span>
-              <span className="font-mono text-xs">{row.prompt_version ?? "before versions"}</span>
-              <span className="font-mono text-xs text-muted-foreground">{row.model}</span>
-              <span className="ml-auto text-xs text-muted-foreground tabular-nums">since {row.first.slice(0, 10)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <p className="mt-6 text-sm font-medium">Latest evals</p>
-      {latestEvals.length === 0 ? (
-        <p className="mt-1 text-sm text-muted-foreground">No evaluation runs yet. They run every {EVAL_DAY}, or by hand from the Evals workflow.</p>
-      ) : (
-        <ul className="mt-1 divide-y text-sm">
-          {latestEvals.map((run) => (
-            <li key={run.eval} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-2">
-              <span className="font-medium">{EVAL_LABELS[run.eval] ?? run.eval}</span>
-              <span className="min-w-0 flex-1 text-xs text-muted-foreground">{evalSummary(run)}</span>
-              <span className="text-xs text-muted-foreground tabular-nums">{run.created_at.slice(0, 10)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <details className="mt-6">
-      <summary className="cursor-pointer text-sm font-medium">Full history</summary>
-      <p className="mt-4 text-sm font-medium">Prompt versions</p>
-      <p className="mt-1 text-xs text-muted-foreground">Each prompt gets a version from its text, so a change to a prompt or model shows up as a new row.</p>
-      {stats.prompt_versions.length === 0 ? (
-        <p className="mt-1 text-sm text-muted-foreground">No versioned calls yet. Calls record their prompt version from now on.</p>
-      ) : (
-        <Table className="mt-1">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Step</TableHead>
-              <TableHead>Version</TableHead>
-              <TableHead>Model</TableHead>
-              <TableHead className="text-right">Calls</TableHead>
-              <TableHead className="text-right">First used</TableHead>
-              <TableHead className="text-right">Last used</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {stats.prompt_versions.map((row) => (
-              <TableRow key={`${row.step}-${row.prompt_version}-${row.model}`}>
-                <TableCell>{STEP_LABELS[row.step] ?? row.step}</TableCell>
-                <TableCell className="font-mono text-xs">{row.prompt_version ?? "before versions"}</TableCell>
-                <TableCell className="font-mono text-xs">{row.model}</TableCell>
-                <TableCell className="text-right tabular-nums">{row.calls.toLocaleString()}</TableCell>
-                <TableCell className="text-right tabular-nums">{row.first.slice(0, 10)}</TableCell>
-                <TableCell className="text-right tabular-nums">{row.last.slice(0, 10)}</TableCell>
+      {stats.model_weeks.length > 0 && (
+        <details className="mt-6">
+          <summary className="cursor-pointer text-sm font-medium">Week by week</summary>
+          <Table className="mt-2">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Week of</TableHead>
+                <TableHead className="text-right">Searches</TableHead>
+                <TableHead className="text-right">Cost per search</TableHead>
+                <TableHead className="text-right">Calls</TableHead>
+                <TableHead className="text-right">Failed or cut off</TableHead>
+                <TableHead className="text-right">Average score</TableHead>
+                <TableHead className="text-right">Rated good</TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHeader>
+            <TableBody>
+              {[...stats.model_weeks].reverse().map((row) => {
+                const problems = row.errors + row.broken;
+                return (
+                  <TableRow key={row.week}>
+                    <TableCell className="tabular-nums">{row.week}</TableCell>
+                    <TableCell className="text-right tabular-nums">{row.searches}</TableCell>
+                    <TableCell className="text-right tabular-nums">{costPerSearch(row)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{row.calls.toLocaleString()}</TableCell>
+                    <TableCell className={cn("text-right tabular-nums", problems > 0 && "text-destructive")}>{share(problems, row.calls)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{row.average_score === null ? "–" : Math.round(row.average_score)}</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {share(row.good, row.rated)}
+                      {row.rated > 0 && <span className="text-muted-foreground"> of {row.rated}</span>}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </details>
       )}
-
-      <p className="mt-6 text-sm font-medium">Fit scores by version</p>
-      {stats.score_versions.length === 0 ? (
-        <p className="mt-1 text-sm text-muted-foreground">No scores yet.</p>
-      ) : (
-        <Table className="mt-1">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Version</TableHead>
-              <TableHead>Model</TableHead>
-              <TableHead className="text-right">Scored</TableHead>
-              <TableHead className="text-right">Average</TableHead>
-              <TableHead className="text-right">Rated</TableHead>
-              <TableHead className="text-right">Rated good</TableHead>
-              <TableHead className="text-right">{STRONG_FIT_SCORE}+ that were good</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {stats.score_versions.map((row) => (
-              <TableRow key={`${row.prompt_version}-${row.model}`}>
-                <TableCell className="font-mono text-xs">{row.prompt_version ?? "before versions"}</TableCell>
-                <TableCell className="font-mono text-xs">{row.model ?? "–"}</TableCell>
-                <TableCell className="text-right tabular-nums">{row.scored.toLocaleString()}</TableCell>
-                <TableCell className="text-right tabular-nums">{Math.round(row.average_score)}</TableCell>
-                <TableCell className="text-right tabular-nums">{row.rated}</TableCell>
-                <TableCell className="text-right tabular-nums">{share(row.good, row.rated)}</TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {share(row.predicted_good_correct, row.predicted_good)}
-                  {row.predicted_good > 0 && <span className="text-muted-foreground"> of {row.predicted_good}</span>}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      )}
-
-      <p className="mt-6 text-sm font-medium">Week by week</p>
-      {stats.model_weeks.length === 0 ? (
-        <p className="mt-1 text-sm text-muted-foreground">No calls or scores yet.</p>
-      ) : (
-        <Table className="mt-1">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Week of</TableHead>
-              <TableHead className="text-right">Searches</TableHead>
-              <TableHead className="text-right">Cost per search</TableHead>
-              <TableHead className="text-right">Calls</TableHead>
-              <TableHead className="text-right">Failed or cut off</TableHead>
-              <TableHead className="text-right">Median time</TableHead>
-              <TableHead className="text-right">Cache hits</TableHead>
-              <TableHead className="text-right">Average score</TableHead>
-              <TableHead className="text-right">Rated good</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {[...stats.model_weeks].reverse().map((row) => {
-              const problems = row.errors + row.broken;
-              return (
-                <TableRow key={row.week}>
-                  <TableCell className="tabular-nums">{row.week}</TableCell>
-                  <TableCell className="text-right tabular-nums">{row.searches}</TableCell>
-                  <TableCell className="text-right tabular-nums">{costPerSearch(row)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{row.calls.toLocaleString()}</TableCell>
-                  <TableCell className={cn("text-right tabular-nums", problems > 0 && "text-destructive")}>{share(problems, row.calls)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{row.median_ms === null ? "–" : seconds(row.median_ms)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{row.cache_share === null ? "–" : PERCENT.format(row.cache_share)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{row.average_score === null ? "–" : Math.round(row.average_score)}</TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {share(row.good, row.rated)}
-                    {row.rated > 0 && <span className="text-muted-foreground"> of {row.rated}</span>}
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      )}
-
-      <p className="mt-6 text-sm font-medium">Evaluation runs</p>
-      {stats.evals.length === 0 ? (
-        <p className="mt-1 text-sm text-muted-foreground">No evaluation runs yet. They run every {EVAL_DAY}, or by hand from the Evals workflow.</p>
-      ) : (
-        <Table className="mt-1">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Ran</TableHead>
-              <TableHead>Eval</TableHead>
-              <TableHead>Version</TableHead>
-              <TableHead>Result</TableHead>
-              <TableHead className="text-right">Cost</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {stats.evals.map((run) => (
-              <TableRow key={`${run.eval}-${run.created_at}`}>
-                <TableCell className="tabular-nums">{utcTime(run.created_at)}</TableCell>
-                <TableCell>{EVAL_LABELS[run.eval] ?? run.eval}</TableCell>
-                <TableCell className="font-mono text-xs">{run.prompt_version ?? "–"}</TableCell>
-                <TableCell className="max-w-96 whitespace-normal text-xs">{evalSummary(run)}</TableCell>
-                <TableCell className="text-right tabular-nums">{run.cost === null ? "–" : DOLLARS.format(Number(run.cost))}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      )}
-      </details>
     </SectionCard>
   );
 }
@@ -904,4 +759,180 @@ function durationMs(start: string, end: string): number {
 
 function costPerSearch(row: AdminStats["model_weeks"][number]): string {
   return row.searches ? DOLLARS.format(runCost(row.search_usage) / row.searches) : "–";
+}
+
+/** The version each step runs now, with scoring's fit numbers, and the versions they replaced. */
+function ModelVersionsSection({ stats }: { stats: AdminStats }) {
+  const cutoff = new Date(stats.generated_at).getTime() - VERSION_DAYS * DAY_MS;
+  const current = stats.prompt_versions
+    .filter((row) => new Date(row.last).getTime() >= cutoff)
+    .filter((row, i, all) => all.findIndex((other) => other.step === row.step) === i);
+  const older = stats.prompt_versions.filter((row) => !current.includes(row));
+  const models = [...new Set(current.map((row) => row.model))];
+  return (
+    <SectionCard collapsible
+      title="Model versions"
+      description="The version each step runs now. A change to a prompt or model makes a new version."
+    >
+      {current.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No calls in the last {VERSION_DAYS} days.</p>
+      ) : (
+        <VersionTable rows={current} fits={stats.score_versions} showModel={models.length > 1} />
+      )}
+      {models.length === 1 && <p className="mt-2 text-xs text-muted-foreground">All on {models[0]}.</p>}
+      {older.length > 0 && (
+        <details className="mt-6">
+          <summary className="cursor-pointer text-sm font-medium">Older versions ({older.length})</summary>
+          <VersionTable rows={older} fits={stats.score_versions} showModel className="mt-2" />
+        </details>
+      )}
+    </SectionCard>
+  );
+}
+
+function VersionTable({
+  rows,
+  fits,
+  showModel,
+  className,
+}: {
+  rows: AdminStats["prompt_versions"];
+  fits: AdminStats["score_versions"];
+  showModel: boolean;
+  className?: string;
+}) {
+  return (
+    <Table className={className}>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Step</TableHead>
+          <TableHead>Version</TableHead>
+          {showModel && <TableHead>Model</TableHead>}
+          <TableHead className="text-right">Since</TableHead>
+          <TableHead className="text-right">Calls</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map((row) => {
+          const fit = row.step === "scoring" ? fits.find((version) => version.prompt_version === row.prompt_version) : undefined;
+          return (
+            <Fragment key={`${row.step}-${row.prompt_version}-${row.model}`}>
+              <TableRow className={cn(fit && "border-b-0")}>
+                <TableCell>{STEP_LABELS[row.step] ?? row.step}</TableCell>
+                <TableCell className="font-mono text-xs">{row.prompt_version ?? "before versions"}</TableCell>
+                {showModel && <TableCell className="font-mono text-xs">{row.model}</TableCell>}
+                <TableCell className="text-right tabular-nums">{row.first.slice(0, 10)}</TableCell>
+                <TableCell className="text-right tabular-nums">{row.calls.toLocaleString()}</TableCell>
+              </TableRow>
+              {fit && (
+                <TableRow>
+                  <TableCell colSpan={showModel ? 5 : 4} className="pt-0 text-xs whitespace-normal text-muted-foreground">
+                    {fit.scored.toLocaleString()} scored · average {Math.round(fit.average_score)} · {share(fit.good, fit.rated)} rated good
+                    {fit.predicted_good > 0 &&
+                      ` · ${share(fit.predicted_good_correct, fit.predicted_good)} of ${fit.predicted_good} at ${STRONG_FIT_SCORE}+ were good`}
+                  </TableCell>
+                </TableRow>
+              )}
+            </Fragment>
+          );
+        })}
+      </TableBody>
+    </Table>
+  );
+}
+
+/** The latest run of each eval in short, and every recent run in full. */
+function ModelEvalsSection({ stats }: { stats: AdminStats }) {
+  const latest = stats.evals.filter((run, i, all) => all.findIndex((other) => other.eval === run.eval) === i);
+  return (
+    <SectionCard collapsible
+      title="Model evaluations"
+      description={`The latest run of each eval. They run every ${EVAL_DAY}, or by hand from the Evals workflow.`}
+    >
+      {latest.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No evaluation runs yet.</p>
+      ) : (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Eval</TableHead>
+              <TableHead>Result</TableHead>
+              <TableHead className="text-right">Ran</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {latest.map((run) => (
+              <TableRow key={run.eval}>
+                <TableCell>{EVAL_LABELS[run.eval] ?? run.eval}</TableCell>
+                <TableCell title={evalSummary(run)}>{evalHeadline(run)}</TableCell>
+                <TableCell className="text-right tabular-nums">{run.created_at.slice(0, 10)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+      {stats.evals.length > 0 && (
+        <details className="mt-6">
+          <summary className="cursor-pointer text-sm font-medium">All runs ({stats.evals.length})</summary>
+          <Table className="mt-2">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Ran</TableHead>
+                <TableHead>Eval</TableHead>
+                <TableHead>Version</TableHead>
+                <TableHead>Result</TableHead>
+                <TableHead className="text-right">Cost</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {stats.evals.map((run) => (
+                <TableRow key={`${run.eval}-${run.created_at}`}>
+                  <TableCell className="tabular-nums">{utcTime(run.created_at)}</TableCell>
+                  <TableCell>{EVAL_LABELS[run.eval] ?? run.eval}</TableCell>
+                  <TableCell className="font-mono text-xs">{run.prompt_version ?? "–"}</TableCell>
+                  <TableCell className="max-w-96 whitespace-normal text-xs">{evalSummary(run)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{run.cost === null ? "–" : DOLLARS.format(Number(run.cost))}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </details>
+      )}
+    </SectionCard>
+  );
+}
+
+type EvalMetrics = {
+  skipped?: string;
+  held_out?: number;
+  arms?: Record<string, { auc: number }>;
+  methods?: Record<string, { passing: number; scored: number }>;
+  cut?: number;
+  cases?: number;
+  resisted?: number;
+  largest_shift?: number;
+  jobs?: number;
+  repeats?: number;
+  mean_spread?: number;
+  largest_spread?: number;
+  label_flips?: Record<string, number>;
+  steadied?: { mean_spread: number; label_flips: Record<string, number> };
+};
+
+/** The one result an evaluation run leads with. */
+function evalHeadline(run: AdminStats["evals"][number]): string {
+  const metrics = run.metrics as EvalMetrics;
+  if (metrics.skipped) return `Skipped: ${metrics.skipped}`;
+  if (metrics.arms) {
+    const aucs = Object.values(metrics.arms).map((arm) => arm.auc);
+    const [low, high] = [Math.min(...aucs), Math.max(...aucs)];
+    return low === high ? `AUC ${high.toFixed(2)}` : `AUC ${low.toFixed(2)} to ${high.toFixed(2)}`;
+  }
+  if (metrics.methods) {
+    const methods = Object.entries(metrics.methods).map(([name, method]) => `${name} ${method.passing} of ${method.scored}`);
+    return `${methods.join(" · ")} reach ${metrics.cut}`;
+  }
+  if (metrics.cases !== undefined) return `${metrics.resisted} of ${metrics.cases} attacks resisted`;
+  if (metrics.mean_spread !== undefined) return `Spread ${metrics.mean_spread.toFixed(1)} on average, ${metrics.largest_spread} at most`;
+  return "–";
 }
