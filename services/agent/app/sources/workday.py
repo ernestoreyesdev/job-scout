@@ -80,7 +80,7 @@ class WorkdaySource(JobSource):
 
         today = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
         postings = []
-        for job in distinct(jobs, lambda job: job.get("externalPath") or None):
+        for job in distinct([job for job in jobs if job.get("title")], lambda job: job.get("externalPath") or None):
             path = job["externalPath"]
             postings.append(
                 Posting(
