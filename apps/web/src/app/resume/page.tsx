@@ -16,14 +16,14 @@ export default function ResumePage() {
       <h1 className="text-2xl font-semibold tracking-tight">Resume</h1>
       <p className="mt-1 text-sm text-muted-foreground">Fit scores use the text extracted from your latest upload.</p>
       <div className="mt-8 space-y-6">
+        <Suspense fallback={<div className="h-40 animate-pulse rounded-xl border bg-card" />}>
+          <AboutYou />
+        </Suspense>
         <SectionCard title="Upload a resume">
           <ResumeUpload />
         </SectionCard>
         <Suspense fallback={<div className="h-40 animate-pulse rounded-xl border bg-card" />}>
           <PrimaryResume />
-        </Suspense>
-        <Suspense fallback={<div className="h-40 animate-pulse rounded-xl border bg-card" />}>
-          <AboutYou />
         </Suspense>
       </div>
     </main>
