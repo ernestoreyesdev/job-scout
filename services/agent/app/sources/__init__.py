@@ -175,3 +175,8 @@ def job_at_link(source: str, postings: list[Posting], link: str) -> Posting | No
     """The first of a board's postings that a job page link, without its query or fragment, points to."""
     system = source_named(source)
     return next((posting for posting in postings if system.is_job_link(posting, link)), None)
+
+
+def job_from_link(source: str, board: str, link: str, company: str) -> Posting | None:
+    """The job a page link on a known board points to, read on its own when its system allows."""
+    return source_named(source).job_from_link(board, link, company)

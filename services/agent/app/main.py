@@ -51,7 +51,7 @@ from app.crypto import decrypt, encrypt, key_hint
 from app.db import Conflict, Rest, service_db, user_db
 from app.mail import alert_admin
 from app.runs import UNFINISHED, record_run
-from app.sources import board_from_url, default_name, fetch_live, job_at_link
+from app.sources import board_from_url, default_name, fetch_live, job_at_link, job_from_link
 from app.sources.base import BoardNotFound, CompanyBoard, CompanyNotFound, Posting
 from app.telemetry import CallLog, RecordingClient, configure_logging, configure_sentry, recorded_claude
 
@@ -483,12 +483,14 @@ def outside_posting(service: Rest, body: OutsideJob, link: str | None, new_by_ha
     board = board_from_url(link) if link else None
     added: CompanyBoard | None = None
     listed: list[Posting] = []
+    company = ""
     if board:
         source, slug = board
         names = service.select("companies", {"source": f"eq.{source}", "board": f"eq.{slug}", "select": "name"})
+        company = names[0]["name"] if names else default_name(source, slug)
         if not saved or not names:
             try:
-                listed = fetch_live(source, slug, names[0]["name"] if names else default_name(source, slug))
+                listed = fetch_live(source, slug, company)
             except BoardNotFound:
                 board = None
         if board and not names:
@@ -499,6 +501,8 @@ def outside_posting(service: Rest, body: OutsideJob, link: str | None, new_by_ha
     if saved:
         return saved[0]["id"], added
     match = job_at_link(board[0], listed, link) if board and link else None
+    if board and link and not match:
+        match = job_from_link(board[0], board[1], link, company)
     if match:
         [row] = service.insert("postings", match.row(), on_conflict="source,external_id", select="id")
         return row["id"], added
@@ -759,7 +763,10 @@ def post_rejection_patterns(user: User, settings: Config) -> dict[str, Any]:
 
 @app.put("/admin/companies/{company_id}/name")
 def put_company_name(company_id: str, body: CompanyNameRequest, admin: Admin, settings: Config) -> dict[str, str]:
-    """Renames a directory company and its postings; refreshes keep the name. A name another company has is refused."""
+    """
+    Renames a directory company and its postings, with the jobs added by hand under its old name; refreshes keep the
+    name. A name another company has is refused.
+    """
     name = " ".join(body.name.split())
     if not name:
         raise HTTPException(400, "Enter a name.")
@@ -772,4 +779,8 @@ def put_company_name(company_id: str, body: CompanyNameRequest, admin: Admin, se
         raise HTTPException(409, f"{name} is already in the directory.")
     service.update("companies", {"id": f"eq.{company_id}"}, {"name": name, "name_edited_at": datetime.now(UTC).isoformat()})
     service.update("postings", {"source": f"eq.{company['source']}", "board": f"eq.{company['board']}"}, {"company": name})
+    by_hand = service.select_all("postings", {"source": "eq.manual", "select": "id,company"})
+    ids = [row["id"] for row in by_hand if normalized(row["company"]) == normalized(company["name"])]
+    if ids:
+        service.update("postings", {"id": f"in.({','.join(ids)})"}, {"company": name})
     return {"name": name}

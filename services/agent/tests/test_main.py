@@ -815,12 +815,13 @@ def test_rejection_patterns_start_from_the_saved_ones_and_are_saved_on_the_profi
 class CompanyRest(Rest):
     """A directory of `companies` that records updates."""
 
-    def __init__(self, companies: list[dict[str, Any]]):
+    def __init__(self, companies: list[dict[str, Any]], postings: list[dict[str, Any]] | None = None):
         self.companies = companies
+        self.postings = postings or []
         self.updates: list[tuple[str, dict[str, str], dict[str, Any]]] = []
 
     def select_all(self, table: str, params: dict[str, str], page: int = 1000) -> list[dict[str, Any]]:
-        return self.companies
+        return self.companies if table == "companies" else self.postings
 
     def update(self, table: str, filters: dict[str, str], patch: dict[str, Any]) -> list[dict[str, Any]]:
         self.updates.append((table, filters, patch))
@@ -858,3 +859,35 @@ def test_renaming_a_company_needs_an_admin():
     [route] = [route for route in main.app.routes if isinstance(route, APIRoute) and route.path == "/admin/companies/{company_id}/name"]
 
     assert admin_user in [dependency.call for dependency in route.dependant.dependencies]
+
+
+def test_a_workday_link_missing_from_its_board_is_read_on_its_own(monkeypatch: pytest.MonkeyPatch):
+    db = OutsideRest(companies=[{"source": "workday", "board": "acme.wd5/acmecareers", "name": "Acme"}])
+    read = Posting(
+        source="workday",
+        board="acme.wd5/acmecareers",
+        external_id="/job/US-TX-Austin/Engineer_7",
+        title="Engineer 7",
+        company="Acme",
+        location="US, TX, Austin",
+        url="https://acme.wd5.myworkdayjobs.com/acmecareers/job/US-TX-Austin/Engineer_7",
+        description="Build and ship.",
+        posted_at=None,
+    )
+    asked: list[tuple[str, str, str, str]] = []
+    monkeypatch.setattr(main, "fetch_live", lambda source, board, company: [])
+    monkeypatch.setattr(main, "job_from_link", lambda *args: asked.append(args) or read)
+
+    add_outside(monkeypatch, db, url="https://acme.wd5.myworkdayjobs.com/en-US/AcmeCareers/details/Engineer_7")
+
+    [saved] = db.tables["postings"]
+    assert (saved["source"], saved["external_id"], saved["company"]) == ("workday", read.external_id, "Acme")
+    assert asked == [("workday", "acme.wd5/acmecareers", "https://acme.wd5.myworkdayjobs.com/en-US/AcmeCareers/details/Engineer_7", "Acme")]
+
+
+def test_renaming_a_company_renames_jobs_added_by_hand_under_its_old_name(monkeypatch: pytest.MonkeyPatch):
+    db = CompanyRest([ACME], postings=[{"id": "p-1", "company": " ACME "}, {"id": "p-2", "company": "Acme Labs"}])
+
+    rename(monkeypatch, db, "Acme Corp")
+
+    assert db.updates[-1] == ("postings", {"id": "in.(p-1)"}, {"company": "Acme Corp"})

@@ -216,6 +216,10 @@ class JobSource(ABC):
             or posting.external_id.rsplit("/", 1)[-1] in pieces
         )
 
+    def job_from_link(self, board: str, link: str, company: str) -> Posting | None:
+        """The job a page link on `board` points to, read on its own; None for systems that can't, or when it can't be read."""
+        return None
+
 
 def description_hash(description: str) -> str:
     """The MD5 of a description, matching Postgres's md5() of the same text."""

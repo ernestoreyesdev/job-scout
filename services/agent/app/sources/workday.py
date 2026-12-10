@@ -2,6 +2,8 @@ import re
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlparse
 
+import httpx
+
 from app.sources.base import BoardNotFound, JobSource, Posting, distinct
 from app.sources.text import html_to_text, workplace_from_location
 
@@ -126,3 +128,30 @@ class WorkdaySource(JobSource):
     def careers_url(self, board: str) -> str:
         tenant, server, site = _parts(board)
         return f"https://{tenant}.{server}.{HOST}/{site}"
+
+    def job_from_link(self, board: str, link: str, company: str) -> Posting | None:
+        """Workday finds a job by the id at the end of its link and sends back its full path."""
+        tenant, server, site = _parts(board)
+        job_id = urlparse(link).path.rstrip("/").rsplit("/", 1)[-1]
+        try:
+            details = self._get_json(board, f"https://{tenant}.{server}.{HOST}/wday/cxs/{tenant}/{site}/job/{job_id}")
+        except (BoardNotFound, httpx.HTTPError):
+            return None
+        info = details.get("jobPostingInfo") or {}
+        segments = urlparse(info.get("externalUrl") or "").path.split("/")
+        if not info.get("title") or len(segments) < 4 or segments[2] != "job":
+            return None
+        path = "/" + "/".join(segments[2:])
+        location = info.get("location") or None
+        return Posting(
+            source=self.name,
+            board=board,
+            external_id=path,
+            title=info["title"],
+            company=company,
+            location=location,
+            url=f"https://{tenant}.{server}.{HOST}/{site}{path}",
+            description=html_to_text(info.get("jobDescription") or ""),
+            posted_at=_posted(info.get("postedOn"), datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)),
+            workplace_type=workplace_from_location(location),
+        )
