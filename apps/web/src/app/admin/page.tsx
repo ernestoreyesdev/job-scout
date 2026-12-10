@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { AccuracyTable } from "@/components/accuracy-table";
+import { CopyButton } from "@/components/copy-button";
 import { KeyForm } from "@/components/key-form";
 import { SectionCard } from "@/components/section-card";
 import { StatTile } from "@/components/stat-tile";
@@ -318,6 +319,7 @@ function HealthSection({ stats, names }: { stats: AdminStats; names: Map<string,
           {[...groups.values()].slice(0, RECENT_FAILURES).map((group) => {
             const [latest] = group.runs;
             const days = [...new Set(group.runs.map((run) => ISO_DAY.format(new Date(run.created_at))))];
+            const errorText = latest.run_error?.detail ?? latest.error ?? "No error message";
             return (
               <li key={`${group.kind}|${group.title}`}>
                 <details className="group">
@@ -335,9 +337,12 @@ function HealthSection({ stats, names }: { stats: AdminStats; names: Map<string,
                         <span className="ml-2 rounded-full bg-muted px-2 py-0.5">{latest.error_code.replace("_", " ")}</span>
                       )}
                     </p>
-                    <p className="rounded-md bg-muted/50 p-2 font-mono text-xs break-words whitespace-pre-wrap text-muted-foreground">
-                      {latest.run_error?.detail ?? latest.error ?? "No error message"}
-                    </p>
+                    <div className="relative">
+                      <p className="rounded-md bg-muted/50 p-2 pr-9 font-mono text-xs break-words whitespace-pre-wrap text-muted-foreground">
+                        {errorText}
+                      </p>
+                      <CopyButton text={errorText} label="Copy error" className="absolute top-1 right-1 text-muted-foreground" />
+                    </div>
                   </div>
                 </details>
               </li>
