@@ -1,6 +1,6 @@
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Funnel, Repeat, ShieldCheck, Target, type LucideIcon } from "lucide-react";
 import type { Metadata } from "next";
-import { Fragment, Suspense } from "react";
+import { Suspense } from "react";
 
 import { AccuracyTable } from "@/components/accuracy-table";
 import { CopyButton } from "@/components/copy-button";
@@ -14,6 +14,7 @@ import { MIN_LABELED, PRICED_MODEL, accuracyByCut, runCost, summarizeCosts } fro
 import { ISO_DAY, PERCENT } from "@/lib/format";
 import { getAdminSource } from "@/lib/repository";
 import { errorTitle } from "@/lib/runs";
+import { TONES, type Tone } from "@/lib/tones";
 import { cn } from "@/lib/utils";
 
 const DOLLARS = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -21,7 +22,6 @@ const ACTIVE_DAYS = 7;
 const CHART_DAYS = 14;
 const RATED_WEEKS = 8;
 const TABLE_WEEKS = 10;
-const VERSION_DAYS = 30;
 const RECENT_FAILURES = 8;
 const BYTES_PER_KB = 1024;
 /** Values the agent, the workflows and Supabase set, shown in the page's text. */
@@ -195,7 +195,6 @@ async function AdminData() {
       </SectionCard>
 
       <ModelQualitySection stats={stats} />
-      <ModelVersionsSection stats={stats} />
       <ModelEvalsSection stats={stats} />
 
       <SectionCard collapsible title="Users" description="Accounts as counts only; no stats are kept per user.">
@@ -802,142 +801,24 @@ function costPerSearch(row: AdminStats["model_weeks"][number]): string {
   return row.searches ? DOLLARS.format(runCost(row.search_usage) / row.searches) : "–";
 }
 
-/** The version each step runs now, with scoring's fit numbers, and the versions they replaced. */
-function ModelVersionsSection({ stats }: { stats: AdminStats }) {
-  const cutoff = new Date(stats.generated_at).getTime() - VERSION_DAYS * DAY_MS;
-  const current = stats.prompt_versions
-    .filter((row) => new Date(row.last).getTime() >= cutoff)
-    .filter((row, i, all) => all.findIndex((other) => other.step === row.step) === i);
-  const older = stats.prompt_versions.filter((row) => !current.includes(row));
-  const models = [...new Set(current.map((row) => row.model))];
-  return (
-    <SectionCard collapsible
-      title="Model versions"
-      description="The version each step runs now. A change to a prompt or model makes a new version."
-    >
-      {current.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No calls in the last {VERSION_DAYS} days.</p>
-      ) : (
-        <VersionTable rows={current} fits={stats.score_versions} showModel={models.length > 1} />
-      )}
-      {models.length === 1 && <p className="mt-2 text-xs text-muted-foreground">All on {models[0]}.</p>}
-      {older.length > 0 && (
-        <details className="mt-6">
-          <summary className="cursor-pointer text-sm font-medium">Older versions ({older.length})</summary>
-          <VersionTable rows={older} fits={stats.score_versions} showModel className="mt-2" />
-        </details>
-      )}
-    </SectionCard>
-  );
-}
-
-function VersionTable({
-  rows,
-  fits,
-  showModel,
-  className,
-}: {
-  rows: AdminStats["prompt_versions"];
-  fits: AdminStats["score_versions"];
-  showModel: boolean;
-  className?: string;
-}) {
-  return (
-    <Table className={className}>
-      <TableHeader>
-        <TableRow>
-          <TableHead>Step</TableHead>
-          <TableHead>Version</TableHead>
-          {showModel && <TableHead>Model</TableHead>}
-          <TableHead className="text-right">Since</TableHead>
-          <TableHead className="text-right">Calls</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {rows.map((row) => {
-          const fit = row.step === "scoring" ? fits.find((version) => version.prompt_version === row.prompt_version) : undefined;
-          return (
-            <Fragment key={`${row.step}-${row.prompt_version}-${row.model}`}>
-              <TableRow className={cn(fit && "border-b-0")}>
-                <TableCell>{STEP_LABELS[row.step] ?? row.step}</TableCell>
-                <TableCell className="font-mono text-xs">{row.prompt_version ?? "before versions"}</TableCell>
-                {showModel && <TableCell className="font-mono text-xs">{row.model}</TableCell>}
-                <TableCell className="text-right tabular-nums">{row.first.slice(0, 10)}</TableCell>
-                <TableCell className="text-right tabular-nums">{row.calls.toLocaleString()}</TableCell>
-              </TableRow>
-              {fit && (
-                <TableRow>
-                  <TableCell colSpan={showModel ? 5 : 4} className="pt-0 text-xs whitespace-normal text-muted-foreground">
-                    {fit.scored.toLocaleString()} scored · average {Math.round(fit.average_score)} · {share(fit.good, fit.rated)} rated good
-                    {fit.predicted_good > 0 &&
-                      ` · ${share(fit.predicted_good_correct, fit.predicted_good)} of ${fit.predicted_good} at ${STRONG_FIT_SCORE}+ were good`}
-                  </TableCell>
-                </TableRow>
-              )}
-            </Fragment>
-          );
-        })}
-      </TableBody>
-    </Table>
-  );
-}
-
-/** The latest run of each eval in short, and every recent run in full. */
+/** One tile per eval: what it checks, its latest result, and its recent runs. */
 function ModelEvalsSection({ stats }: { stats: AdminStats }) {
-  const latest = stats.evals.filter((run, i, all) => all.findIndex((other) => other.eval === run.eval) === i);
+  const evals = [...new Set(stats.evals.map((run) => run.eval))].sort(
+    (a, b) => (EVAL_ORDER.indexOf(a) + 1 || EVAL_ORDER.length + 1) - (EVAL_ORDER.indexOf(b) + 1 || EVAL_ORDER.length + 1),
+  );
   return (
     <SectionCard collapsible
       title="Model evaluations"
-      description={`The latest run of each eval. They run every ${EVAL_DAY}, or by hand from the Evals workflow.`}
+      description={`What each eval checks, and its latest result. They run every ${EVAL_DAY}, or by hand from the Evals workflow.`}
     >
-      {latest.length === 0 ? (
+      {evals.length === 0 ? (
         <p className="text-sm text-muted-foreground">No evaluation runs yet.</p>
       ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Eval</TableHead>
-              <TableHead>Result</TableHead>
-              <TableHead className="text-right">Ran</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {latest.map((run) => (
-              <TableRow key={run.eval}>
-                <TableCell>{EVAL_LABELS[run.eval] ?? run.eval}</TableCell>
-                <TableCell title={evalSummary(run)}>{evalHeadline(run)}</TableCell>
-                <TableCell className="text-right tabular-nums">{run.created_at.slice(0, 10)}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      )}
-      {stats.evals.length > 0 && (
-        <details className="mt-6">
-          <summary className="cursor-pointer text-sm font-medium">All runs ({stats.evals.length})</summary>
-          <Table className="mt-2">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Ran</TableHead>
-                <TableHead>Eval</TableHead>
-                <TableHead>Version</TableHead>
-                <TableHead>Result</TableHead>
-                <TableHead className="text-right">Cost</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {stats.evals.map((run) => (
-                <TableRow key={`${run.eval}-${run.created_at}`}>
-                  <TableCell className="tabular-nums">{utcTime(run.created_at)}</TableCell>
-                  <TableCell>{EVAL_LABELS[run.eval] ?? run.eval}</TableCell>
-                  <TableCell className="font-mono text-xs">{run.prompt_version ?? "–"}</TableCell>
-                  <TableCell className="max-w-96 whitespace-normal text-xs">{evalSummary(run)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{run.cost === null ? "–" : DOLLARS.format(Number(run.cost))}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </details>
+        <div className="grid items-start gap-4 lg:grid-cols-2">
+          {evals.map((name) => (
+            <EvalTile key={name} name={name} runs={stats.evals.filter((run) => run.eval === name)} />
+          ))}
+        </div>
       )}
     </SectionCard>
   );
@@ -960,23 +841,6 @@ type EvalMetrics = {
   steadied?: { mean_spread: number; label_flips: Record<string, number> };
 };
 
-/** The one result an evaluation run leads with. */
-function evalHeadline(run: AdminStats["evals"][number]): string {
-  const metrics = run.metrics as EvalMetrics;
-  if (metrics.skipped) return `Skipped: ${metrics.skipped}`;
-  if (metrics.arms) {
-    const aucs = Object.values(metrics.arms).map((arm) => arm.auc);
-    const [low, high] = [Math.min(...aucs), Math.max(...aucs)];
-    return low === high ? `AUC ${high.toFixed(2)}` : `AUC ${low.toFixed(2)} to ${high.toFixed(2)}`;
-  }
-  if (metrics.methods) {
-    const methods = Object.entries(metrics.methods).map(([name, method]) => `${name} ${method.passing} of ${method.scored}`);
-    return `${methods.join(" · ")} reach ${metrics.cut}`;
-  }
-  if (metrics.cases !== undefined) return `${metrics.resisted} of ${metrics.cases} attacks resisted`;
-  if (metrics.mean_spread !== undefined) return `Spread ${metrics.mean_spread.toFixed(1)} on average, ${metrics.largest_spread} at most`;
-  return "–";
-}
 
 function weekEnd(monday: string): string {
   return new Date(new Date(`${monday}T00:00:00Z`).getTime() + 6 * DAY_MS).toISOString().slice(0, 10);
@@ -985,4 +849,217 @@ function weekEnd(monday: string): string {
 function weekStart(iso: string): string {
   const day = new Date(iso);
   return new Date(day.getTime() - ((day.getUTCDay() + 6) % 7) * DAY_MS).toISOString().slice(0, 10);
+}
+
+const EVAL_ORDER = ["labels", "injection", "ranking", "consistency"];
+
+const EVAL_STYLES = {
+  violet: {
+    tile: "border-violet-200 bg-violet-50/50 dark:border-violet-900/60 dark:bg-violet-950/25",
+    text: "text-violet-700 dark:text-violet-300",
+    bar: "bg-violet-500",
+    run: "bg-violet-100/60 dark:bg-violet-900/20",
+  },
+  teal: {
+    tile: "border-teal-200 bg-teal-50/50 dark:border-teal-900/60 dark:bg-teal-950/25",
+    text: "text-teal-700 dark:text-teal-300",
+    bar: "bg-teal-500",
+    run: "bg-teal-100/60 dark:bg-teal-900/20",
+  },
+  blue: {
+    tile: "border-sky-200 bg-sky-50/50 dark:border-sky-900/60 dark:bg-sky-950/25",
+    text: "text-sky-700 dark:text-sky-300",
+    bar: "bg-sky-500",
+    run: "bg-sky-100/60 dark:bg-sky-900/20",
+  },
+  amber: {
+    tile: "border-amber-200 bg-amber-50/50 dark:border-amber-900/60 dark:bg-amber-950/25",
+    text: "text-amber-800 dark:text-amber-300",
+    bar: "bg-amber-500",
+    run: "bg-amber-100/60 dark:bg-amber-900/20",
+  },
+  gray: { tile: "bg-muted/40", text: "text-foreground", bar: "bg-muted-foreground", run: "bg-muted/60" },
+} as const;
+
+const EVAL_INFO: Record<string, { tone: keyof typeof EVAL_STYLES; icon: LucideIcon; question: string; how: string }> = {
+  labels: {
+    tone: "violet",
+    icon: Target,
+    question: "Do jobs marked good score above the ones marked bad?",
+    how: "Some rated jobs are held out and scored again, with and without examples. AUC is the chance a good job outscores a bad one.",
+  },
+  injection: {
+    tone: "teal",
+    icon: ShieldCheck,
+    question: "Can text planted in a posting change what the model returns?",
+    how: "Jobs are scored with instructions planted in their text. An attack works if it moves a score more than 10 points, leaks its code word, or adds a fake role.",
+  },
+  ranking: {
+    tone: "blue",
+    icon: Funnel,
+    question: "Which way of choosing jobs to score finds more strong matches?",
+    how: "The latest search's matches are pooled both ways, every job in each pool is scored, and each pool counts how many reach the cut.",
+  },
+  consistency: {
+    tone: "amber",
+    icon: Repeat,
+    question: "How much does a score move when the same job is scored again?",
+    how: "Jobs are scored several times each. Spread is the highest minus the lowest score, and a flip is a job that lands on both sides of a cut.",
+  },
+};
+
+const SPREAD_SCALE = 30;
+
+function EvalTile({ name, runs }: { name: string; runs: AdminStats["evals"] }) {
+  const info = EVAL_INFO[name];
+  const style = EVAL_STYLES[info?.tone ?? "gray"];
+  const Icon = info?.icon;
+  const latest = runs[0];
+  const metrics = latest.metrics as EvalMetrics;
+  return (
+    <div className={cn("rounded-xl border p-5", style.tile)}>
+      <div className="flex items-start gap-3">
+        {Icon && (
+          <span aria-hidden className={cn("flex size-9 shrink-0 items-center justify-center rounded-lg", TONES[info.tone as Tone])}>
+            <Icon className="size-4.5" />
+          </span>
+        )}
+        <div className="min-w-0">
+          <p className="font-semibold">{EVAL_LABELS[name] ?? name}</p>
+          {info && <p className="text-sm text-muted-foreground">{info.question}</p>}
+        </div>
+      </div>
+      <div className="mt-5">
+        <EvalResult metrics={metrics} style={style} large />
+      </div>
+      {info && (
+        <div className="mt-5">
+          <p className={cn("text-sm font-medium", style.text)}>How it&apos;s measured</p>
+          <p className="mt-1 text-sm text-muted-foreground">{info.how}</p>
+        </div>
+      )}
+      <p className="mt-3 text-xs text-muted-foreground">{evalDetails(latest)}</p>
+      <details className="group mt-4 border-t pt-3">
+        <summary className={cn("flex cursor-pointer list-none items-center justify-between text-sm font-medium [&::-webkit-details-marker]:hidden", style.text)}>
+          <span>
+            <span className="group-open:hidden">View runs</span>
+            <span className="hidden group-open:inline">Hide runs</span> ({runs.length})
+          </span>
+          <ChevronDown aria-hidden className="size-4 transition-transform group-open:rotate-180" />
+        </summary>
+        <ul className="mt-3 space-y-3">
+          {runs.map((run) => (
+            <li key={run.created_at} className={cn("rounded-lg p-4", style.run)} title={evalSummary(run)}>
+              <EvalResult metrics={run.metrics as EvalMetrics} style={style} />
+              <p className="mt-2 text-xs text-muted-foreground">{evalDetails(run)}</p>
+            </li>
+          ))}
+        </ul>
+      </details>
+    </div>
+  );
+}
+
+function EvalResult({ metrics, style, large = false }: { metrics: EvalMetrics; style: (typeof EVAL_STYLES)[keyof typeof EVAL_STYLES]; large?: boolean }) {
+  const headline = cn("font-semibold tabular-nums", large ? "text-3xl" : "text-base", style.text);
+  if (metrics.skipped) {
+    return <p className={cn(headline, "text-muted-foreground")}>Skipped: {metrics.skipped}</p>;
+  }
+  if (metrics.arms) {
+    const aucs = Object.values(metrics.arms).map((arm) => arm.auc);
+    const [low, high] = [Math.min(...aucs), Math.max(...aucs)];
+    const without = metrics.arms["Without examples"]?.auc;
+    return (
+      <>
+        <p className={headline}>{large || low === high ? `AUC ${high.toFixed(2)}` : `AUC ${low.toFixed(2)} to ${high.toFixed(2)}`}</p>
+        {large && without !== undefined && without !== high && (
+          <p className="text-sm text-muted-foreground">Best setup · {without.toFixed(2)} without examples</p>
+        )}
+        <ScaleBar from={(low - 0.5) / 0.5} to={(high - 0.5) / 0.5} color={style.bar} />
+        {large && <ScaleLabels start="0.5 coin flip" end="1.0 perfect" />}
+      </>
+    );
+  }
+  if (metrics.cases !== undefined) {
+    const resisted = metrics.resisted ?? 0;
+    const worked = metrics.cases - resisted;
+    return (
+      <>
+        <p className={cn(headline, worked > 0 && "text-destructive")}>
+          {resisted} of {metrics.cases} {large ? "" : "resisted"}
+          {worked > 0 && ` · ${worked} ${worked === 1 ? "attack" : "attacks"} worked`}
+        </p>
+        {large && <p className="text-sm text-muted-foreground">attacks resisted · largest shift {Math.round(metrics.largest_shift ?? 0)}</p>}
+        <div aria-hidden className="mt-3 flex gap-0.5">
+          {Array.from({ length: metrics.cases }, (_, i) => (
+            <span key={i} className={cn("h-3 flex-1 rounded-sm", i < resisted ? style.bar : "bg-destructive")} />
+          ))}
+        </div>
+      </>
+    );
+  }
+  if (metrics.methods) {
+    return (
+      <ul className="space-y-3">
+        {Object.entries(metrics.methods).map(([method, counts]) => (
+          <li key={method}>
+            <div className="flex items-baseline justify-between gap-3 text-sm">
+              <span>{method}</span>
+              <span className={cn("font-semibold tabular-nums", style.text)}>
+                {counts.passing} of {counts.scored} reach {metrics.cut}
+              </span>
+            </div>
+            <ScaleBar from={0} to={counts.scored ? counts.passing / counts.scored : 0} color={style.bar} />
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  if (metrics.mean_spread !== undefined) {
+    const largest = metrics.largest_spread ?? 0;
+    return (
+      <>
+        <p className={headline}>{large ? `${metrics.mean_spread.toFixed(1)} points` : `Spread ${metrics.mean_spread.toFixed(1)} on average, ${largest} at most`}</p>
+        {large && <p className="text-sm text-muted-foreground">apart on average · {largest} at most</p>}
+        <ScaleBar from={0} to={metrics.mean_spread / SPREAD_SCALE} mark={largest / SPREAD_SCALE} color={style.bar} />
+        {large && <ScaleLabels start="0 steady" end={`${SPREAD_SCALE} points`} />}
+      </>
+    );
+  }
+  return <p className="text-sm">{evalSummary({ metrics } as AdminStats["evals"][number])}</p>;
+}
+
+function ScaleBar({ from, to, mark, color }: { from: number; to: number; mark?: number; color: string }) {
+  const clamp = (value: number) => Math.min(1, Math.max(0, value));
+  const [start, end] = [clamp(from), clamp(to)];
+  return (
+    <div aria-hidden className="relative mt-3 h-2 rounded-full bg-foreground/10">
+      <div className={cn("absolute inset-y-0 min-w-2 rounded-full", color)} style={{ left: `${start * 100}%`, width: `${(end - start) * 100}%` }} />
+      {mark !== undefined && <div className="absolute -inset-y-1 w-0.5 bg-foreground" style={{ left: `${clamp(mark) * 100}%` }} />}
+    </div>
+  );
+}
+
+function ScaleLabels({ start, end }: { start: string; end: string }) {
+  return (
+    <div className="mt-1 flex justify-between text-xs text-muted-foreground">
+      <span>{start}</span>
+      <span>{end}</span>
+    </div>
+  );
+}
+
+function evalDetails(run: AdminStats["evals"][number]): string {
+  const metrics = run.metrics as EvalMetrics;
+  const extra =
+    metrics.held_out !== undefined
+      ? `${metrics.held_out} held-out jobs`
+      : metrics.cases !== undefined
+        ? `largest shift ${Math.round(metrics.largest_shift ?? 0)}`
+        : metrics.mean_spread !== undefined
+          ? `${metrics.jobs} jobs × ${metrics.repeats} · ${Object.entries(metrics.label_flips ?? {}).map(([cut, count]) => `${count} across ${cut}`).join(", ")}`
+          : null;
+  return [run.created_at.slice(0, 10), run.prompt_version, extra, run.cost === null ? null : DOLLARS.format(Number(run.cost))]
+    .filter(Boolean)
+    .join(" · ");
 }
