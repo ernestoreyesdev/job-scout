@@ -32,3 +32,47 @@ export function AccuracyTable({ rows }: { rows: CutAccuracy[] }) {
     </Table>
   );
 }
+
+/** Precision and recall of each score cut as a pair of bars; the default cut is in bold. */
+export function AccuracyBars({ rows }: { rows: CutAccuracy[] }) {
+  return (
+    <div>
+      <ul className="space-y-2">
+        {rows.map((row) => (
+          <li
+            key={row.cut}
+            className={cn(
+              "grid grid-cols-[2.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 text-sm sm:grid-cols-[2.5rem_minmax(0,1fr)_minmax(0,1fr)]",
+              row.cut === DEFAULT_CUT && "font-medium",
+            )}
+          >
+            <span className="row-span-2 tabular-nums text-muted-foreground sm:row-span-1">{row.cut}+</span>
+            <AccuracyBar value={row.precision} color="bg-violet-500" />
+            <AccuracyBar value={row.recall} color="bg-teal-500" />
+          </li>
+        ))}
+      </ul>
+      <div className="mt-3 flex gap-4 text-xs text-muted-foreground">
+        <span className="flex items-center gap-1.5">
+          <span className="size-2.5 rounded-sm bg-violet-500" />
+          Precision
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="size-2.5 rounded-sm bg-teal-500" />
+          Recall
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function AccuracyBar({ value, color }: { value: number | null; color: string }) {
+  return (
+    <div className="flex items-center gap-2">
+      <div className="h-2 flex-1 rounded-full bg-muted">
+        <div className={cn("h-2 rounded-full", color)} style={{ width: `${(value ?? 0) * 100}%` }} />
+      </div>
+      <span className="w-10 text-right text-xs tabular-nums">{value === null ? "–" : PERCENT.format(value)}</span>
+    </div>
+  );
+}

@@ -1,15 +1,19 @@
 "use client";
 
-import { RefreshCw, X } from "lucide-react";
+import { Lock, RefreshCw, Sparkles, X } from "lucide-react";
 import { useState } from "react";
 
 import { addLesson, deleteLesson, refreshLessons } from "@/app/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MAX_LESSON_LENGTH, type LessonRow } from "@/lib/db";
+import { TONES } from "@/lib/tones";
 import { useAction } from "@/lib/use-action";
 
-/** The user's lessons, each deletable, with a box to write one and a button to learn them again now. */
+/**
+ * The user's lessons, each tagged as the user's own rule or learned and each deletable, with a box to write one and a
+ * button to learn them again now.
+ */
 export function Lessons({ lessons }: { lessons: LessonRow[] }) {
   const { run, pending, error } = useAction();
   const [draft, setDraft] = useState("");
@@ -23,16 +27,28 @@ export function Lessons({ lessons }: { lessons: LessonRow[] }) {
   return (
     <div className="space-y-4">
       {lessons.length ? (
-        <ul className="divide-y rounded-lg border">
+        <ul className="divide-y border-y">
           {lessons.map((lesson) => (
-            <li key={lesson.id} className="flex items-start justify-between gap-3 px-3 py-2.5">
-              <div className="min-w-0">
+            <li key={lesson.id} className="flex items-start gap-3 py-2.5">
+              {lesson.source === "user" ? (
+                <span className={`mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs ${TONES.violet}`}>
+                  <Lock aria-hidden className="size-3" />
+                  Your rule
+                </span>
+              ) : (
+                <span className={`mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs ${TONES.blue}`}>
+                  <Sparkles aria-hidden className="size-3" />
+                  Learned
+                </span>
+              )}
+              <div className="min-w-0 flex-1">
                 <p className="text-sm">{lesson.text}</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  {lesson.source === "user"
-                    ? "Written by you"
-                    : `Learned from ${lesson.evidence} ${lesson.evidence === 1 ? "job" : "jobs"} · confirmed ${lesson.confirmed_at.slice(0, 10)}`}
-                </p>
+                {lesson.source !== "user" && (
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    From {lesson.evidence} {lesson.evidence === 1 ? "job" : "jobs"} · confirmed{" "}
+                    {lesson.confirmed_at.slice(0, 10)}
+                  </p>
+                )}
               </div>
               <Button
                 variant="ghost"

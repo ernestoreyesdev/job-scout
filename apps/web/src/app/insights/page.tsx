@@ -1,7 +1,8 @@
+import { ChartColumn, CircleX, Compass, Ghost, Lightbulb, Send, Target, ThumbsUp, TriangleAlert } from "lucide-react";
 import type { Metadata } from "next";
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 
-import { AccuracyTable } from "@/components/accuracy-table";
+import { AccuracyBars, AccuracyTable } from "@/components/accuracy-table";
 import { Lessons } from "@/components/lessons";
 import { RejectionPatterns } from "@/components/rejection-patterns";
 import { SectionCard } from "@/components/section-card";
@@ -19,8 +20,11 @@ import {
   type FunnelJob,
   type FunnelRow,
   type RejectionStats,
+  type SourceStats,
 } from "@/lib/insights";
 import { getSignedInSource } from "@/lib/repository";
+import { TONES } from "@/lib/tones";
+import { cn } from "@/lib/utils";
 
 const SOURCE_LABELS: Record<string, string> = {
   greenhouse: "Greenhouse",
@@ -81,18 +85,22 @@ async function InsightsData() {
     <div className="mt-8 space-y-6">
       <PageReady />
       <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <StatTile label="Jobs scored" value={jobs.length} />
-        <StatTile label="Marked good or bad" value={marked.length} note={`${good} good, ${marked.length - good} bad`} />
-        <StatTile label="Applied" value={overall?.reached.applied ?? 0} />
+        <StatTile label="Jobs scored" value={jobs.length} icon={Target} tone="blue" />
         <StatTile
-          label="Response rate"
-          value={overall?.responseRate == null ? "–" : PERCENT.format(overall.responseRate)}
-          note="Interviewing or further"
+          label="Marked good or bad"
+          value={marked.length}
+          note={`${good} good, ${marked.length - good} bad`}
+          icon={ThumbsUp}
+          tone="violet"
         />
+        <StatTile label="Applied" value={overall?.reached.applied ?? 0} icon={Send} tone="teal" />
+        <ResponseTile rate={overall?.responseRate ?? null} />
       </dl>
 
       <SectionCard
         collapsible
+        icon={ChartColumn}
+        tone="blue"
         title="Scoring accuracy"
         description="From the jobs you marked with thumbs up or down. Precision is how often a job at or above the cut is one you marked good; recall is how many of your good jobs reached it."
       >
@@ -102,7 +110,10 @@ async function InsightsData() {
             before these numbers mean much.
           </p>
         )}
-        <AccuracyTable rows={accuracyByCut(jobs)} />
+        <AccuracyBars rows={accuracyByCut(jobs)} />
+        <Counts>
+          <AccuracyTable rows={accuracyByCut(jobs)} />
+        </Counts>
         <p className="mt-3 text-xs text-muted-foreground">
           You can only mark jobs a search kept, and searches drop the lower-scored ones, so recall here counts good jobs
           among those you saw, not every good job that exists.
@@ -111,6 +122,8 @@ async function InsightsData() {
 
       <SectionCard
         collapsible
+        icon={Lightbulb}
+        tone="violet"
         title="What Job Scout has learned"
         description="Scoring weighs these preferences, learned from your ratings and applications. Ones you write count as firm rules."
       >
@@ -119,13 +132,14 @@ async function InsightsData() {
 
       <SectionCard
         collapsible
+        icon={Send}
+        tone="teal"
         title="Applications"
         description="How far your applications got, from the status history on Jobs. A job counts for every stage up to the furthest it reached."
       >
         {overall ? (
           <>
             <FunnelTiles row={overall} />
-            <OutcomeLegend />
             <FunnelRows title="By how it was added" rows={funnel(funnelJobs, (job) => ADDED_BY_LABELS[job.addedBy])} />
             <FunnelRows title="By source" rows={funnel(funnelJobs, (job) => SOURCE_LABELS[job.source] ?? job.source)} />
           </>
@@ -134,80 +148,121 @@ async function InsightsData() {
         )}
       </SectionCard>
 
-      <SectionCard
-        collapsible
-        title="Rejections"
-        description="Rejected applications beside the ones that reached an interview, from the status history."
-      >
-        {rejections.rejected ? (
-          <RejectionNumbers stats={rejections} />
-        ) : (
-          <p className="text-sm text-muted-foreground">No rejected applications yet.</p>
-        )}
-      </SectionCard>
+      <div className="grid items-start gap-6 md:grid-cols-2">
+        <SectionCard
+          collapsible
+          icon={CircleX}
+          tone="rose"
+          title="Rejections"
+          description="Rejected applications beside the ones that reached an interview, from the status history."
+        >
+          {rejections.rejected ? (
+            <RejectionNumbers stats={rejections} />
+          ) : (
+            <p className="text-sm text-muted-foreground">No rejected applications yet.</p>
+          )}
+        </SectionCard>
+
+        <SectionCard
+          collapsible
+          icon={Ghost}
+          title="Possible ghost jobs"
+          description={`Postings still listed ${GHOST_JOB_DAYS}+ days after they went up, or reposted.`}
+        >
+          <dl>
+            <Figure value={aging} note={`${aging === 1 ? "job is" : "jobs are"} flagged on the Tracker and Jobs.`} />
+          </dl>
+        </SectionCard>
+      </div>
 
       <SectionCard
         collapsible
+        icon={TriangleAlert}
+        tone="amber"
         title="Why applications may be failing"
         description="Issues shared by several rejected applications, what to try for each, and the roles they affected. Inferred from the postings and your resume."
       >
         <RejectionPatterns found={patterns} rejected={rejections.rejected} />
       </SectionCard>
 
-      <SectionCard collapsible title="Possible ghost jobs" description={`Postings still listed ${GHOST_JOB_DAYS}+ days after they went up.`}>
-        <p className="text-3xl font-semibold tabular-nums">{aging}</p>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {aging === 1 ? "job is" : "jobs are"} flagged on the Tracker and Jobs, along with reposted ones.
-        </p>
-      </SectionCard>
-
-      <SectionCard collapsible title="Where your jobs come from" description="Every job scored for you, by the system it came from.">
+      <SectionCard
+        collapsible
+        icon={Compass}
+        tone="teal"
+        title="Where your jobs come from"
+        description="Every job scored for you, by the system it came from."
+      >
         {sources.length === 0 ? (
           <p className="text-sm text-muted-foreground">No scored jobs yet.</p>
         ) : (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Source</TableHead>
-                <TableHead className="text-right">Scored</TableHead>
-                <TableHead className="text-right">Average score</TableHead>
-                <TableHead className="text-right">Good</TableHead>
-                <TableHead className="text-right">Bad</TableHead>
-                <TableHead className="text-right">Saved</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {sources.map((row) => (
-                <TableRow key={row.source}>
-                  <TableCell>{SOURCE_LABELS[row.source] ?? row.source}</TableCell>
-                  <TableCell className="text-right tabular-nums">{row.scored}</TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {row.averageScore === null ? "–" : Math.round(row.averageScore)}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">{row.good}</TableCell>
-                  <TableCell className="text-right tabular-nums">{row.bad}</TableCell>
-                  <TableCell className="text-right tabular-nums">{row.pastNew}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <>
+            <SourceBars rows={sources} />
+            <Counts>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Source</TableHead>
+                    <TableHead className="text-right">Scored</TableHead>
+                    <TableHead className="text-right">Average score</TableHead>
+                    <TableHead className="text-right">Good</TableHead>
+                    <TableHead className="text-right">Bad</TableHead>
+                    <TableHead className="text-right">Saved</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {sources.map((row) => (
+                    <TableRow key={row.source}>
+                      <TableCell>{SOURCE_LABELS[row.source] ?? row.source}</TableCell>
+                      <TableCell className="text-right tabular-nums">{row.scored}</TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {row.averageScore === null ? "–" : Math.round(row.averageScore)}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{row.good}</TableCell>
+                      <TableCell className="text-right tabular-nums">{row.bad}</TableCell>
+                      <TableCell className="text-right tabular-nums">{row.pastNew}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </Counts>
+          </>
         )}
       </SectionCard>
     </div>
   );
 }
 
-/** The overall funnel: jobs reaching each stage and the rejected ones. */
+/** The overall funnel: jobs reaching each stage and the rejected ones, each marked with its bar color. */
 function FunnelTiles({ row }: { row: FunnelRow }) {
+  const tiles = [
+    ...FUNNEL_STAGES.map((stage) => ({ label: STATUS_LABELS[stage], value: row.reached[stage], dot: STAGE_DOTS[stage] })),
+    { label: "Rejected", value: row.rejected, dot: "bg-rose-500" },
+  ];
   return (
     <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-      {FUNNEL_STAGES.map((stage) => (
-        <StatTile key={stage} label={STATUS_LABELS[stage]} value={row.reached[stage]} />
+      {tiles.map((tile) => (
+        <div
+          key={tile.label}
+          className={cn("rounded-lg border px-4 py-3", tile.label === "Rejected" && tile.value > 0 && `border-transparent ${TONES.rose}`)}
+        >
+          <dt className="flex items-center gap-1.5 text-xs">
+            <span className={cn("size-2 rounded-full", tile.dot)} />
+            {tile.label}
+          </dt>
+          <dd className={cn("mt-1 text-2xl font-semibold tabular-nums", tile.value === 0 && "text-muted-foreground")}>
+            {tile.value}
+          </dd>
+        </div>
       ))}
-      <StatTile label="Rejected" value={row.rejected} />
     </dl>
   );
 }
+
+const STAGE_DOTS: Record<(typeof FUNNEL_STAGES)[number], string> = {
+  applied: "bg-zinc-500",
+  interviewing: "bg-amber-400",
+  offer: "bg-emerald-600",
+};
 
 const OUTCOMES = [
   { label: "Rejected", count: (row: FunnelRow) => row.rejected, color: "bg-rose-500 text-white" },
@@ -221,20 +276,6 @@ const OUTCOMES = [
 ];
 
 const FUNNEL_ROW = "grid grid-cols-[minmax(0,1fr)_3rem] gap-x-3 sm:grid-cols-[9rem_minmax(0,1fr)_3rem]";
-
-/** The colors of the outcome bars. */
-function OutcomeLegend() {
-  return (
-    <ul className="mt-6 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-      {OUTCOMES.map((outcome) => (
-        <li key={outcome.label} className="flex items-center gap-1.5">
-          <span className={`size-2.5 rounded-sm ${outcome.color}`} />
-          {outcome.label}
-        </li>
-      ))}
-    </ul>
-  );
-}
 
 /**
  * One bar per group splitting its applied jobs by outcome, each share as a percent inside it when it fits, and the jobs
@@ -275,9 +316,8 @@ function FunnelRows({ title, rows }: { title: string; rows: FunnelRow[] }) {
 /** Headline rejection numbers. */
 function RejectionNumbers({ stats }: { stats: RejectionStats }) {
   return (
-    <dl className="grid gap-3 sm:grid-cols-3">
-      <StatTile
-        label="Rejected"
+    <dl className="flex flex-wrap gap-x-8 gap-y-4">
+      <Figure
         value={stats.rejected}
         note={
           stats.afterInterview
@@ -285,19 +325,111 @@ function RejectionNumbers({ stats }: { stats: RejectionStats }) {
             : "All before an interview"
         }
       />
-      <StatTile
-        label="Days to a rejection"
-        value={stats.medianDays === null ? "–" : Math.round(stats.medianDays)}
-        note="Median from applying"
+      <Figure
+        value={stats.medianDays === null ? "–" : `${Math.round(stats.medianDays)} days`}
+        note="Median from applying to a rejection"
       />
-      <StatTile
-        label="Average fit score"
+      <Figure
         value={stats.averageScoreRejected === null ? "–" : Math.round(stats.averageScoreRejected)}
         note={
-          stats.averageScoreProgressed !== null &&
-          `${Math.round(stats.averageScoreProgressed)} for jobs that reached an interview`
+          stats.averageScoreProgressed === null
+            ? "Average fit score"
+            : `Average fit score, ${Math.round(stats.averageScoreProgressed)} for jobs that reached an interview`
         }
       />
     </dl>
+  );
+}
+
+/** One number with a short note under it. */
+function Figure({ value, note }: { value: ReactNode; note: string }) {
+  return (
+    <div className="flex flex-col-reverse">
+      <dt className="mt-0.5 max-w-56 text-xs text-muted-foreground">{note}</dt>
+      <dd className="text-2xl font-semibold tabular-nums">{value}</dd>
+    </div>
+  );
+}
+
+/** The response rate as a ring that fills toward 100%. */
+function ResponseTile({ rate }: { rate: number | null }) {
+  const circumference = 2 * Math.PI * 18;
+  return (
+    <div className={cn("flex items-center gap-3 rounded-lg px-4 py-3", TONES.amber)}>
+      <svg viewBox="0 0 46 46" className="size-12 shrink-0 -rotate-90" aria-hidden>
+        <circle cx="23" cy="23" r="18" fill="none" strokeWidth="6" className="stroke-current opacity-20" />
+        {rate ? (
+          <circle
+            cx="23"
+            cy="23"
+            r="18"
+            fill="none"
+            strokeWidth="6"
+            strokeLinecap="round"
+            className="stroke-current"
+            strokeDasharray={`${rate * circumference} ${circumference}`}
+          />
+        ) : null}
+      </svg>
+      <div>
+        <dt className="text-xs text-muted-foreground">Response rate</dt>
+        <dd className="mt-1 text-2xl font-semibold tabular-nums text-foreground">{rate === null ? "–" : PERCENT.format(rate)}</dd>
+        <dd className="mt-0.5 text-xs text-muted-foreground">Interviewing or further</dd>
+      </div>
+    </div>
+  );
+}
+
+/** Jobs scored per source as bars, with a dot on each bar's track at the source's average score out of 100. */
+function SourceBars({ rows }: { rows: SourceStats[] }) {
+  const most = Math.max(...rows.map((row) => row.scored));
+  return (
+    <div>
+      <div className="grid grid-cols-[minmax(0,1fr)_3rem] gap-x-3 sm:grid-cols-[9rem_minmax(0,1fr)_3rem]">
+        <span className="sm:col-span-2" />
+        <span className="text-right text-xs text-muted-foreground">Scored</span>
+      </div>
+      <ul className="mt-2 space-y-3 sm:space-y-2">
+        {rows.map((row) => (
+          <li
+            key={row.source}
+            className="grid grid-cols-[minmax(0,1fr)_3rem] items-center gap-x-3 gap-y-1 text-sm sm:grid-cols-[9rem_minmax(0,1fr)_3rem]"
+          >
+            <span className="col-span-2 truncate text-muted-foreground sm:col-span-1">{SOURCE_LABELS[row.source] ?? row.source}</span>
+            <div className="relative h-2.5 rounded-full bg-muted">
+              <div className="h-2.5 rounded-full bg-teal-500/70" style={{ width: `${(row.scored / most) * 100}%` }} />
+              {row.averageScore !== null && (
+                <span
+                  className="absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-card bg-amber-400"
+                  style={{ left: `${row.averageScore}%` }}
+                  title={`Average score ${Math.round(row.averageScore)}`}
+                />
+              )}
+            </div>
+            <span className="text-right tabular-nums">{row.scored}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        <span className="flex items-center gap-1.5">
+          <span className="h-2.5 w-4 rounded-full bg-teal-500/70" />
+          Jobs scored
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="size-2.5 rounded-full bg-amber-400" />
+          Average score, on a 0 to 100 track
+        </span>
+      </p>
+    </div>
+  );
+}
+
+/** A folded section holding the full numbers behind a chart. */
+function Counts({ children }: { children: ReactNode }) {
+  return (
+    <details className="group mt-3">
+      <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">Counts</summary>
+      <div className="mt-2">{children}</div>
+    </details>
   );
 }
