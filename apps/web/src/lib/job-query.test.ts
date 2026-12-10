@@ -11,13 +11,21 @@ describe("parseJobQuery", () => {
       company: "Acme",
       open: "1",
       noclearance: "1",
+      recent: "1",
       salary: "120000.4",
       page: "3",
     });
 
     expect(query.rated).toBe(true);
     expect(query.sort).toBe("posted");
-    expect(query.filters).toEqual({ status: "applied", company: "Acme", hideClosed: true, hideClearance: true, minSalary: 120000 });
+    expect(query.filters).toEqual({
+      status: "applied",
+      company: "Acme",
+      hideClosed: true,
+      hideClearance: true,
+      minSalary: 120000,
+      postedRecently: true,
+    });
     expect(query.page).toBe(3);
     expect(query.params).toEqual({
       view: "rated",
@@ -26,6 +34,7 @@ describe("parseJobQuery", () => {
       company: "Acme",
       open: "1",
       noclearance: "1",
+      recent: "1",
       salary: "120000",
     });
   });

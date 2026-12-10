@@ -69,7 +69,7 @@ describe("costs", () => {
   });
 });
 
-const NO_OUTCOME = { fitScore: null, appliedAt: null, rejectedAt: null };
+const NO_OUTCOME = { fitScore: null, postedAt: null, appliedAt: null, rejectedAt: null };
 
 describe("funnel", () => {
   it("counts every stage up to the furthest one reached", () => {
@@ -124,7 +124,7 @@ describe("funnel", () => {
 });
 
 describe("rejectionStats", () => {
-  const base = { source: "lever", addedBy: "search" } as const;
+  const base = { source: "lever", addedBy: "search", postedAt: null } as const;
 
   it("compares rejected jobs with the ones that reached an interview", () => {
     const stats = rejectionStats([

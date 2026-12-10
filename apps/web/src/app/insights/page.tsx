@@ -13,11 +13,17 @@ import { PageReady } from "@/components/web-vitals";
 import { FUNNEL_STAGES, GHOST_JOB_DAYS, STATUS_LABELS } from "@/lib/db";
 import { PERCENT } from "@/lib/format";
 import {
+  FIT_BANDS,
   MIN_LABELED,
+  POSTING_AGE_BANDS,
   accuracyByCut,
+  fitBand,
   funnel,
+  inBandOrder,
+  postingAgeBand,
   rejectionStats,
   statsBySource,
+  waitingForAnswer,
   type FunnelJob,
   type FunnelRow,
   type RejectionStats,
@@ -81,6 +87,7 @@ async function InsightsData() {
   const good = marked.filter((job) => job.fit_label === "good").length;
   const sources = statsBySource(jobs);
   const rejections = rejectionStats(funnelJobs);
+  const waiting = waitingForAnswer(funnelJobs);
 
   return (
     <div className="mt-8 space-y-6">
@@ -143,6 +150,16 @@ async function InsightsData() {
             <FunnelTiles row={overall} />
             <FunnelRows title="By how it was added" rows={funnel(funnelJobs, (job) => ADDED_BY_LABELS[job.addedBy])} />
             <FunnelRows title="By source" rows={funnel(funnelJobs, (job) => SOURCE_LABELS[job.source] ?? job.source)} />
+            <FunnelRows title="By fit score" rows={inBandOrder(funnel(funnelJobs, fitBand), FIT_BANDS)} />
+            <FunnelRows
+              title="By posting age when applied"
+              rows={inBandOrder(funnel(funnelJobs, postingAgeBand), POSTING_AGE_BANDS)}
+            />
+            {waiting.waiting > 0 && (
+              <p className="mt-5 text-sm text-muted-foreground">
+                {waiting.recent} of the {waiting.waiting} applications with no answer were sent less than 2 weeks ago.
+              </p>
+            )}
           </>
         ) : (
           <p className="text-sm text-muted-foreground">No applications yet. Set a job to applied on the Tracker or Jobs.</p>

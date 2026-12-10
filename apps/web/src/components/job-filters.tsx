@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { ChangeEvent, ReactNode } from "react";
 
-import { APPLICATION_STATUSES, STATUS_LABELS, type ApplicationStatusRow, type JobSort } from "@/lib/db";
+import { APPLICATION_STATUSES, RECENT_POSTING_DAYS, STATUS_LABELS, type ApplicationStatusRow, type JobSort } from "@/lib/db";
 import { jobListHref, type JobQuery } from "@/lib/job-query";
 
 const SORT_LABELS: Record<JobSort, string> = {
@@ -102,6 +102,17 @@ export function JobListFilters({
             className="size-4 accent-primary"
           />
           Hide clearance
+        </label>
+        <label className="flex h-8 items-center gap-1.5 text-muted-foreground">
+          <input
+            type="checkbox"
+            name="recent"
+            value="1"
+            defaultChecked={query.filters.postedRecently}
+            onChange={apply}
+            className="size-4 accent-primary"
+          />
+          Posted in {RECENT_POSTING_DAYS} days
         </label>
         <button type="submit" className="sr-only">
           Apply filters

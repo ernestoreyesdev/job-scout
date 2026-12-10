@@ -2,6 +2,7 @@ import {
   DAY_MS,
   FUNNEL_STAGES,
   POSSIBLE_FIT_SCORE,
+  RECENT_POSTING_DAYS,
   STRONG_FIT_SCORE,
   type AgentRunRow,
   type ApplicationRow,
@@ -117,6 +118,7 @@ export type FunnelJob = {
   source: JobSourceRow;
   addedBy: ApplicationRow["added_by"];
   fitScore: number | null;
+  postedAt: string | null;
   appliedAt: string | null;
   rejectedAt: string | null;
 };
@@ -218,4 +220,45 @@ function median(values: number[]): number | null {
 function average(values: (number | null)[]): number | null {
   const present = values.filter((value): value is number => value !== null);
   return present.length ? present.reduce((sum, value) => sum + value, 0) / present.length : null;
+}
+
+/** Fit bands for outcomes, in display order, named as on job cards. */
+export const FIT_BANDS = [
+  `Strong fit (${STRONG_FIT_SCORE}+)`,
+  `Possible fit (${POSSIBLE_FIT_SCORE}-${STRONG_FIT_SCORE - 1})`,
+  `Weak fit (under ${POSSIBLE_FIT_SCORE})`,
+  "Not scored",
+];
+
+/** Posting ages at the time of applying, in display order. */
+export const POSTING_AGE_BANDS = [
+  `Within ${RECENT_POSTING_DAYS} days`,
+  `${RECENT_POSTING_DAYS}-14 days`,
+  "14+ days",
+  "Unknown",
+];
+
+/** The fit band of a job's score. */
+export function fitBand(job: FunnelJob): string {
+  if (job.fitScore === null) return FIT_BANDS[3];
+  return FIT_BANDS[job.fitScore >= STRONG_FIT_SCORE ? 0 : job.fitScore >= POSSIBLE_FIT_SCORE ? 1 : 2];
+}
+
+/** How old a job's posting was when it was applied to; unknown without both dates. */
+export function postingAgeBand(job: FunnelJob): string {
+  if (!job.postedAt || !job.appliedAt) return POSTING_AGE_BANDS[3];
+  const days = (Date.parse(job.appliedAt) - Date.parse(job.postedAt)) / DAY_MS;
+  return POSTING_AGE_BANDS[days < RECENT_POSTING_DAYS ? 0 : days < 14 ? 1 : 2];
+}
+
+/** Funnel rows in the order of `bands`. */
+export function inBandOrder(rows: FunnelRow[], bands: readonly string[]): FunnelRow[] {
+  return [...rows].sort((a, b) => bands.indexOf(a.label) - bands.indexOf(b.label));
+}
+
+/** Applications still at applied, and how many of them were sent less than `days` days before `now`. */
+export function waitingForAnswer(jobs: FunnelJob[], days = 14, now = new Date()): { waiting: number; recent: number } {
+  const waiting = jobs.filter((job) => furthestStage(job) === 0 && job.statuses[0] === "applied");
+  const recent = waiting.filter((job) => job.appliedAt && now.getTime() - Date.parse(job.appliedAt) < days * DAY_MS);
+  return { waiting: waiting.length, recent: recent.length };
 }

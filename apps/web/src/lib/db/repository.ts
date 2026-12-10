@@ -20,7 +20,7 @@ import type {
   SearchAlertRow,
   ThemeRow,
 } from "./schema";
-import { DAY_MS, GHOST_JOB_DAYS, LESSON_FADE_DAYS, REPOST_DAYS, isSkippedKind } from "./schema";
+import { DAY_MS, GHOST_JOB_DAYS, LESSON_FADE_DAYS, RECENT_POSTING_DAYS, REPOST_DAYS, isSkippedKind } from "./schema";
 import type { FunnelJob, ScoredJob } from "../insights";
 import { jobKey, otherJobOnSameSite } from "../job-key";
 import { matchingIssue, type RejectionIssueMatch } from "../rejection-issue";
@@ -67,6 +67,7 @@ export type JobFilters = {
   hideClosed?: boolean;
   hideClearance?: boolean;
   minSalary?: number;
+  postedRecently?: boolean;
 };
 
 /** Which jobs a list shows: the Tracker's, Jobs' default (saved and beyond) or Jobs' rated view. */
@@ -155,6 +156,9 @@ export class JobFinderRepository {
       if (filters.status) query = query.eq("status", filters.status);
       if (atCompany) query = query.in("id", atCompany);
       if (filters.hideClosed) query = query.is("posting.closed_at", null);
+      if (filters.postedRecently) {
+        query = query.gte("posting.posted_at", new Date(Date.now() - RECENT_POSTING_DAYS * DAY_MS).toISOString());
+      }
       if (filters.hideClearance) {
         query = query.or("details_extracted_at.is.null,clearance.is.null", { referencedTable: "posting" });
       }
@@ -375,12 +379,12 @@ export class JobFinderRepository {
     return data.map(({ posting, ...job }) => ({ ...job, source: posting.source }));
   }
 
-  /** Jobs past "new" with their status history, source and who added them, for the funnel. */
+  /** Jobs past "new" with their status history, source, posting date and who added them, for the funnel. */
   async listFunnelJobs(): Promise<FunnelJob[]> {
     const { data, error } = await this.client
       .from("applications")
       .select(
-        "status, added_by, fit_score, posting:postings!inner(source), events:application_events(status, changed_at)",
+        "status, added_by, fit_score, posting:postings!inner(source, posted_at), events:application_events(status, changed_at)",
       )
       .neq("status", "new")
       .range(0, MAX_INSIGHT_ROWS - 1);
@@ -390,6 +394,7 @@ export class JobFinderRepository {
       source: job.posting.source,
       addedBy: job.added_by,
       fitScore: job.fit_score,
+      postedAt: job.posting.posted_at,
       appliedAt: job.events.filter((event) => event.status === "applied").map((event) => event.changed_at).sort()[0] ?? null,
       rejectedAt: job.events.filter((event) => event.status === "rejected").map((event) => event.changed_at).sort().at(-1) ?? null,
     }));
