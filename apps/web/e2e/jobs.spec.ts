@@ -40,7 +40,7 @@ test("a lesson the user writes shows on Insights until they delete it", async ({
   await page.getByRole("textbox", { name: "Your own lesson" }).fill(lesson);
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByText(lesson)).toBeVisible();
-  await expect(page.getByText("Written by you")).toBeVisible();
+  await expect(page.getByText("Your rule", { exact: true })).toBeVisible();
 
   await page.reload();
   await page.getByRole("button", { name: `Delete lesson: ${lesson}` }).click();
