@@ -90,8 +90,9 @@ export function JobRow({
   const [expanded, setExpanded] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
   const [issueOpen, setIssueOpen] = useState(false);
+  const [mismatchOpen, setMismatchOpen] = useState(false);
   const notesShown = showNotes && (noteOpen || Boolean(job.notes));
-  const { openDays, reposted, duplicateOf, rejectionIssue } = job.signals;
+  const { openDays, reposted, duplicateOf, rejectionIssue, mismatches } = job.signals;
   const staleResume = currentResumeId !== null && job.fit_score !== null && job.resume_id !== currentResumeId;
   const staleGaps =
     job.gap_analyzed_at !== null &&
@@ -108,7 +109,7 @@ export function JobRow({
     openDays !== null && openDays >= GHOST_JOB_DAYS && `Open ${openDays} days`,
     reposted && "Reposted",
   ].filter((label): label is string => Boolean(label));
-  const facts = postingFacts(job.posting);
+  const facts = postingFacts(job.posting, new Set(mismatches.map((mismatch) => mismatch.field)));
   const stack = job.posting.tech_stack;
   const posted = job.posting.posted_at && openDays !== null ? postedAgo(openDays) : null;
   const chips = [
@@ -165,6 +166,19 @@ export function JobRow({
         Matches a rejection issue
       </button>
     ),
+    ...mismatches.map((mismatch) => (
+      <button
+        key={`mismatch:${mismatch.field}`}
+        type="button"
+        className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+        title="This job's requirement doesn't match the answers on the Resume page"
+        aria-expanded={mismatchOpen}
+        onClick={() => setMismatchOpen(!mismatchOpen)}
+      >
+        <TriangleAlert className="size-3" />
+        {mismatch.label}
+      </button>
+    )),
     duplicateOf && (
       <span key="chip:duplicate" className={`${WARNING_CHIP} gap-1.5`} title="You track another job with the same company and title">
         Possible duplicate, other copy {duplicateOf}
@@ -264,6 +278,12 @@ export function JobRow({
         {rejectionIssue && issueOpen && (
           <p className="mt-1.5 text-xs text-muted-foreground">
             Possible issue: {rejectionIssue.pattern}. This job asks for: {rejectionIssue.matched}.
+          </p>
+        )}
+        {mismatches.length > 0 && mismatchOpen && (
+          <p className="mt-1.5 text-xs text-muted-foreground">
+            This job&apos;s requirements don&apos;t match the answers on the Resume page:{" "}
+            {mismatches.map((mismatch) => mismatch.label).join(", ")}.
           </p>
         )}
         {job.fit_summary && (
@@ -378,8 +398,11 @@ export function JobRow({
   );
 }
 
-/** Short labels for the facts read from a posting: pay, clearance, visa sponsorship and experience. */
-function postingFacts(posting: TrackedJob["posting"]): string[] {
+/**
+ * Short labels for the facts read from a posting: pay, clearance, visa sponsorship and experience, leaving out the
+ * fields `shownAsWarnings` names.
+ */
+function postingFacts(posting: TrackedJob["posting"], shownAsWarnings: Set<string>): string[] {
   const facts: string[] = [];
   if (posting.salary_min !== null || posting.salary_max !== null) {
     const money = moneyFormat(posting.salary_currency ?? "USD");
@@ -388,9 +411,11 @@ function postingFacts(posting: TrackedJob["posting"]): string[] {
     const range = low === high ? money.format(low!) : `${money.format(low!)}–${money.format(high!)}`;
     facts.push(posting.salary_period ? `${range}/${PERIODS[posting.salary_period]}` : range);
   }
-  if (posting.clearance) facts.push(`Clearance: ${posting.clearance}`);
-  if (posting.visa_sponsorship) facts.push(posting.visa_sponsorship === "yes" ? "Sponsors visas" : "No visa sponsorship");
-  if (posting.years_experience !== null) facts.push(`${posting.years_experience}+ yrs`);
+  if (posting.clearance && !shownAsWarnings.has("clearance")) facts.push(`Clearance: ${posting.clearance}`);
+  if (posting.visa_sponsorship && !shownAsWarnings.has("visa_sponsorship")) {
+    facts.push(posting.visa_sponsorship === "yes" ? "Sponsors visas" : "No visa sponsorship");
+  }
+  if (posting.years_experience !== null && !shownAsWarnings.has("years_experience")) facts.push(`${posting.years_experience}+ yrs`);
   return facts;
 }
 

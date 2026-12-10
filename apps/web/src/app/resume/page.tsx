@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 import { FileText } from "lucide-react";
 import { Suspense } from "react";
 
+import { RequirementsForm } from "@/components/requirements-form";
 import { ResumeUpload } from "@/components/resume-upload";
 import { SectionCard } from "@/components/section-card";
 import { PageReady } from "@/components/web-vitals";
-import { getPrimaryResume } from "@/lib/repository";
+import { getPrimaryResume, getSignedInSource } from "@/lib/repository";
 
 export const metadata: Metadata = { title: "Resume" };
 
@@ -20,6 +21,9 @@ export default function ResumePage() {
         </SectionCard>
         <Suspense fallback={<div className="h-40 animate-pulse rounded-xl border bg-card" />}>
           <PrimaryResume />
+        </Suspense>
+        <Suspense fallback={<div className="h-40 animate-pulse rounded-xl border bg-card" />}>
+          <AboutYou />
         </Suspense>
       </div>
     </main>
@@ -51,5 +55,19 @@ async function PrimaryResume() {
         )}
       </SectionCard>
     </>
+  );
+}
+
+async function AboutYou() {
+  const { repository } = await getSignedInSource();
+  const requirements = await repository.getRequirements();
+
+  return (
+    <SectionCard
+      title="About you"
+      description="Compared with what each posting asks for. New and saved jobs that ask for more show a warning."
+    >
+      <RequirementsForm requirements={requirements} />
+    </SectionCard>
   );
 }

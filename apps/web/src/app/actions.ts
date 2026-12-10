@@ -15,6 +15,7 @@ import {
   MAX_LESSON_LENGTH,
   MAX_JOBS_PER_SEARCH,
   MAX_JOB_PDF_MB,
+  MAX_YEARS_EXPERIENCE,
   MAX_RESUME_MB,
   MIN_SCORES,
   OUTSIDE_STATUSES,
@@ -463,4 +464,28 @@ export async function renameCompany(companyId: string, name: string): Promise<Ac
     if (!name.trim()) throw new Error("Enter a name.");
     await callAgent(`/admin/companies/${encodeURIComponent(companyId)}/name`, { method: "PUT", body: { name } });
   });
+}
+
+/**
+ * Saves the user's answers to posting requirements: years of experience, from 0 to 60, and whether they need visa
+ * sponsorship or hold a security clearance. An empty answer is saved as not given.
+ */
+export async function saveRequirements(formData: FormData): Promise<ActionResult> {
+  return run(["/resume", "/tracker", "/jobs"], async () => {
+    const yearsText = text(formData.get("years_experience"));
+    const years = yearsText ? Number(yearsText) : null;
+    if (years !== null && !(Number.isInteger(years) && years >= 0 && years <= MAX_YEARS_EXPERIENCE)) {
+      throw new Error(`Enter whole years from 0 to ${MAX_YEARS_EXPERIENCE}.`);
+    }
+    const { repository } = await getSignedInSource();
+    await repository.saveRequirements({
+      years_experience: years,
+      needs_sponsorship: answer(formData.get("needs_sponsorship")),
+      has_clearance: answer(formData.get("has_clearance")),
+    });
+  });
+}
+
+function answer(value: FormDataEntryValue | null): boolean | null {
+  return value === "yes" ? true : value === "no" ? false : null;
 }

@@ -47,6 +47,9 @@ export const MIN_PATTERN_REJECTIONS = 3;
 /** A still-listed posting this many days old is flagged as a possible ghost job. */
 export const GHOST_JOB_DAYS = 60;
 
+/** The most years of experience a user can enter; the database checks the same number. */
+export const MAX_YEARS_EXPERIENCE = 60;
+
 /** The "Posted in N days" filter keeps jobs posted this many days ago or less. */
 export const RECENT_POSTING_DAYS = 3;
 
@@ -129,6 +132,9 @@ export type ProfileRow = {
   lessons_fingerprint: string | null;
   rejection_patterns: RejectionPatterns | null;
   rejection_patterns_at: string | null;
+  years_experience: number | null;
+  needs_sponsorship: boolean | null;
+  has_clearance: boolean | null;
   updated_at: string;
 };
 

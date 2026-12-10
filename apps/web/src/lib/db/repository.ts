@@ -24,6 +24,7 @@ import { DAY_MS, GHOST_JOB_DAYS, LESSON_FADE_DAYS, RECENT_POSTING_DAYS, REPOST_D
 import type { FunnelJob, ScoredJob } from "../insights";
 import { jobKey, otherJobOnSameSite } from "../job-key";
 import { matchingIssue, type RejectionIssueMatch } from "../rejection-issue";
+import { requirementMismatches, type RequirementMismatch, type Requirements } from "../requirement-mismatch";
 
 /** Most rows an Insights query reads. */
 const MAX_INSIGHT_ROWS = 10_000;
@@ -38,6 +39,7 @@ type SignalSources = {
   reposted: Set<string>;
   copies: Map<string, { id: string; status: ApplicationStatusRow; url: string | null }[]>;
   issues: RejectionPattern[];
+  requirements: Requirements;
   now: number;
 };
 
@@ -56,6 +58,7 @@ export type JobSignals = {
   reposted: boolean;
   duplicateOf: ApplicationStatusRow | null;
   rejectionIssue: RejectionIssueMatch | null;
+  mismatches: RequirementMismatch[];
 };
 
 export type TrackedJob = TrackedJobRow & { signals: JobSignals };
@@ -208,7 +211,7 @@ export class JobFinderRepository {
 
   /**
    * What signals are read from: the given postings that are reposts, and the user's jobs grouped by `jobKey`, leaving
-   * out jobs marked not a duplicate, and the user's saved rejection issues.
+   * out jobs marked not a duplicate, and the user's saved rejection issues and answers to posting requirements.
    */
   private async signalSources(postingIds: string[]): Promise<SignalSources> {
     const [{ data: reposts, error }, { data: tracked, error: trackedError }, { data: profile, error: profileError }] =
@@ -218,7 +221,7 @@ export class JobFinderRepository {
         .from("applications")
         .select("id, status, edited_title, edited_company, posting:postings!inner(company, title, url)")
         .eq("not_duplicate", false),
-      this.client.from("profiles").select("rejection_patterns").maybeSingle(),
+      this.client.from("profiles").select("rejection_patterns, years_experience, needs_sponsorship, has_clearance").maybeSingle(),
     ]);
     if (error) throw error;
     if (trackedError) throw trackedError;
@@ -234,6 +237,11 @@ export class JobFinderRepository {
       reposted: new Set(reposts.map((row) => row.id)),
       copies,
       issues: profile?.rejection_patterns?.patterns ?? [],
+      requirements: {
+        years_experience: profile?.years_experience ?? null,
+        needs_sponsorship: profile?.needs_sponsorship ?? null,
+        has_clearance: profile?.has_clearance ?? null,
+      },
       now: Date.now(),
     };
   }
@@ -528,6 +536,22 @@ export class JobFinderRepository {
     if (!data?.rejection_patterns || !data.rejection_patterns_at) return null;
     return { patterns: data.rejection_patterns, at: data.rejection_patterns_at };
   }
+
+  /** The user's answers to posting requirements, all null before they give any. */
+  async getRequirements(): Promise<Requirements> {
+    const { data, error } = await this.client
+      .from("profiles")
+      .select("years_experience, needs_sponsorship, has_clearance")
+      .maybeSingle();
+    if (error) throw error;
+    return data ?? { years_experience: null, needs_sponsorship: null, has_clearance: null };
+  }
+
+  /** Saves the user's answers to posting requirements, creating their profile row if it doesn't exist yet. */
+  async saveRequirements(requirements: Requirements): Promise<void> {
+    const { error } = await this.client.from("profiles").upsert({ user_id: this.userId, ...requirements });
+    if (error) throw error;
+  }
 }
 
 interface ViewFilter {
@@ -556,7 +580,8 @@ function withEdits(job: TrackedJobRow): TrackedJobRow {
 }
 
 /** A job with its signals, read from `sources`. */
-function withSignal(job: TrackedJobRow, { reposted, copies, issues, now }: SignalSources): TrackedJob {
+function withSignal(job: TrackedJobRow, { reposted, copies, issues, requirements, now }: SignalSources): TrackedJob {
+  const undecided = job.status === "new" || job.status === "saved";
   return {
     ...job,
     signals: {
@@ -567,7 +592,8 @@ function withSignal(job: TrackedJobRow, { reposted, copies, issues, now }: Signa
         : (copies
             .get(jobKey(job.posting.company, job.posting.title))
             ?.find((copy) => copy.id !== job.id && !otherJobOnSameSite(job.posting.url, copy.url))?.status ?? null),
-      rejectionIssue: job.status === "new" || job.status === "saved" ? matchingIssue(job.posting, issues) : null,
+      rejectionIssue: undecided ? matchingIssue(job.posting, issues) : null,
+      mismatches: undecided ? requirementMismatches(job.posting, requirements) : [],
     },
   };
 }
