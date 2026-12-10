@@ -91,7 +91,7 @@ describe("funnel", () => {
     ]);
 
     expect(row.rejected).toBe(1);
-    expect(row.progressed).toBe(1);
+    expect([row.interviewing, row.offers]).toEqual([1, 0]);
   });
 
   it("leaves out groups with no applications", () => {

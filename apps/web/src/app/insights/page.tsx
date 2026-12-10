@@ -125,6 +125,7 @@ async function InsightsData() {
         {overall ? (
           <>
             <FunnelTiles row={overall} />
+            <OutcomeLegend />
             <FunnelRows title="By how it was added" rows={funnel(funnelJobs, (job) => ADDED_BY_LABELS[job.addedBy])} />
             <FunnelRows title="By source" rows={funnel(funnelJobs, (job) => SOURCE_LABELS[job.source] ?? job.source)} />
           </>
@@ -208,54 +209,64 @@ function FunnelTiles({ row }: { row: FunnelRow }) {
   );
 }
 
+const OUTCOMES = [
+  { label: "Rejected", count: (row: FunnelRow) => row.rejected, color: "bg-rose-500 text-white" },
+  {
+    label: "No answer",
+    count: (row: FunnelRow) => row.reached.applied - row.rejected - row.interviewing - row.offers,
+    color: "bg-zinc-500 text-white",
+  },
+  { label: "Interviewing", count: (row: FunnelRow) => row.interviewing, color: "bg-amber-400 text-amber-950" },
+  { label: "Offer", count: (row: FunnelRow) => row.offers, color: "bg-emerald-600 text-white" },
+];
+
+const FUNNEL_ROW = "grid grid-cols-[minmax(0,1fr)_3rem] gap-x-3 sm:grid-cols-[9rem_minmax(0,1fr)_3rem]";
+
+/** The colors of the outcome bars. */
+function OutcomeLegend() {
+  return (
+    <ul className="mt-6 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+      {OUTCOMES.map((outcome) => (
+        <li key={outcome.label} className="flex items-center gap-1.5">
+          <span className={`size-2.5 rounded-sm ${outcome.color}`} />
+          {outcome.label}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /**
- * One bar per group splitting its applied jobs into rejected, no answer yet and reached an interview, with each share
- * as a percent and the jobs applied.
+ * One bar per group splitting its applied jobs by outcome, each share as a percent inside it when it fits, and the jobs
+ * applied.
  */
 function FunnelRows({ title, rows }: { title: string; rows: FunnelRow[] }) {
   return (
-    <div className="mt-6">
-      <h3 className="text-sm font-medium">{title}</h3>
+    <div className="mt-5">
+      <div className={`${FUNNEL_ROW} items-end`}>
+        <h3 className="text-sm font-medium sm:col-span-2">{title}</h3>
+        <span className="text-right text-xs text-muted-foreground">Applied</span>
+      </div>
       <ul className="mt-2 space-y-3 sm:space-y-2">
-        {rows.map((row) => {
-          const applied = row.reached.applied;
-          const shares = [
-            { label: "rejected", count: row.rejected, bar: "bg-rose-500", text: "text-rose-600 dark:text-rose-400" },
-            {
-              label: "no answer",
-              count: applied - row.rejected - row.progressed,
-              bar: "bg-muted-foreground/30",
-              text: "text-muted-foreground",
-            },
-            {
-              label: "interviewing",
-              count: row.progressed,
-              bar: "bg-emerald-500",
-              text: "text-emerald-700 dark:text-emerald-400",
-            },
-          ].filter((share) => share.count > 0);
-          return (
-            <li
-              key={row.label}
-              className="grid gap-1.5 text-sm sm:grid-cols-[10rem_minmax(0,1fr)_16rem] sm:items-center sm:gap-3"
-            >
-              <span className="truncate text-muted-foreground">{row.label}</span>
-              <div className="flex h-2.5 overflow-hidden rounded-full bg-muted">
-                {shares.map((share) => (
-                  <div key={share.label} className={share.bar} style={{ width: `${(share.count / applied) * 100}%` }} />
-                ))}
-              </div>
-              <span className="text-xs tabular-nums sm:text-right">
-                {shares.map((share) => (
-                  <span key={share.label} className={share.text}>
-                    {PERCENT.format(share.count / applied)} {share.label} ·{" "}
+        {rows.map((row) => (
+          <li key={row.label} className={`${FUNNEL_ROW} items-center gap-y-1 text-sm`}>
+            <span className="col-span-2 truncate text-muted-foreground sm:col-span-1">{row.label}</span>
+            <div className="flex h-5 overflow-hidden rounded">
+              {OUTCOMES.filter((outcome) => outcome.count(row) > 0).map((outcome) => (
+                <div
+                  key={outcome.label}
+                  className={`@container flex items-center justify-center ${outcome.color}`}
+                  style={{ width: `${(outcome.count(row) / row.reached.applied) * 100}%` }}
+                >
+                  <span className="text-[11px] tabular-nums @max-[2rem]:hidden">
+                    {PERCENT.format(outcome.count(row) / row.reached.applied)}
                   </span>
-                ))}
-                <span className="text-muted-foreground">{applied} applied</span>
-              </span>
-            </li>
-          );
-        })}
+                </div>
+              ))}
+            </div>
+            <span className="text-right tabular-nums">{row.reached.applied}</span>
+          </li>
+        ))}
       </ul>
     </div>
   );
