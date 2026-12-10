@@ -4,27 +4,33 @@ import type { PostingRow, RejectionPattern } from "@/lib/db/schema";
 export type RejectionIssueMatch = { pattern: string; matched: string };
 
 /**
- * The first issue whose signals the posting fits, ignoring case: a tool in its tech stack, at least the issue's years
- * of experience, or a title word as a whole word in its title. Issues without signals never match.
+ * The first issue whose signals the posting fits: a tool in its tech stack, at least the issue's years of experience,
+ * or a word in its title. Tools and words match as whole words, ignoring case and common title abbreviations.
  */
 export function matchingIssue(
   posting: Pick<PostingRow, "title" | "tech_stack" | "years_experience">,
   patterns: RejectionPattern[],
 ): RejectionIssueMatch | null {
-  const stack = new Map(posting.tech_stack.map((tool) => [tool.toLowerCase(), tool]));
+  const title = withSenior(posting.title);
   for (const { pattern, signals } of patterns) {
     if (!signals) continue;
-    const tool = signals.tools.map((name) => stack.get(name.toLowerCase())).find(Boolean);
+    const tool = signals.tools
+      .map((name) => posting.tech_stack.find((entry) => wholeWord(name).test(entry)))
+      .find(Boolean);
     if (tool) return { pattern, matched: tool };
     if (signals.min_years !== null && posting.years_experience !== null && posting.years_experience >= signals.min_years) {
       return { pattern, matched: `${posting.years_experience}+ years` };
     }
-    const word = signals.title_words.find((name) => new RegExp(`\\b${escaped(name)}\\b`, "i").test(posting.title));
+    const word = signals.title_words.find((name) => wholeWord(withSenior(name)).test(title));
     if (word) return { pattern, matched: word };
   }
   return null;
 }
 
-function escaped(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function wholeWord(word: string): RegExp {
+  return new RegExp(`(?<![\\w+#])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w+#])`, "i");
+}
+
+function withSenior(text: string): string {
+  return text.replace(/\bsr\b\.?/gi, "Senior");
 }

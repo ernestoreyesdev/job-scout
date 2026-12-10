@@ -17,6 +17,15 @@ describe("matchingIssue", () => {
     });
   });
 
+  it("matches a tool as a whole word in a stack entry", () => {
+    const aws = { ...posting, tech_stack: ["AWS Lambda", "JavaScript"] };
+    expect(matchingIssue(aws, [issue("No AWS", { tools: ["aws"] })])?.matched).toBe("AWS Lambda");
+    expect(matchingIssue(aws, [issue("No Java", { tools: ["Java"] })])).toBeNull();
+    expect(matchingIssue({ ...posting, tech_stack: ["C++", ".NET Core"] }, [issue("C", { tools: [".NET"] })])?.matched).toBe(".NET Core");
+    expect(matchingIssue({ ...posting, tech_stack: ["C++"] }, [issue("C", { tools: ["C++"] })])?.matched).toBe("C++");
+    expect(matchingIssue({ ...posting, tech_stack: ["C++", "C#"] }, [issue("C", { tools: ["C"] })])).toBeNull();
+  });
+
   it("matches a posting asking for at least the issue's years", () => {
     expect(matchingIssue(posting, [issue("Too few years", { min_years: 5 })])?.matched).toBe("5+ years");
     expect(matchingIssue(posting, [issue("Too few years", { min_years: 6 })])).toBeNull();
@@ -26,6 +35,13 @@ describe("matchingIssue", () => {
   it("matches a title word only as a whole word", () => {
     expect(matchingIssue(posting, [issue("Too senior", { title_words: ["senior"] })])?.matched).toBe("senior");
     expect(matchingIssue(posting, [issue("Platform", { title_words: ["Plat"] })])).toBeNull();
+  });
+
+  it("reads Sr as Senior in titles and title words", () => {
+    const sr = { ...posting, title: "Sr. Software Engineer" };
+    expect(matchingIssue(sr, [issue("Too senior", { title_words: ["Senior"] })])?.matched).toBe("Senior");
+    expect(matchingIssue(posting, [issue("Too senior", { title_words: ["Sr"] })])?.matched).toBe("Sr");
+    expect(matchingIssue({ ...posting, title: "Srinagar Engineer" }, [issue("Too senior", { title_words: ["Senior"] })])).toBeNull();
   });
 
   it("skips issues without signals and returns the first that matches", () => {
