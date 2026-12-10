@@ -153,8 +153,7 @@ async function InsightsData() {
           collapsible
           icon={CircleX}
           tone="rose"
-          title="Rejections"
-          description="Rejected applications beside the ones that reached an interview, from the status history."
+          title="Rejected applications"
         >
           {rejections.rejected ? (
             <RejectionNumbers stats={rejections} />
