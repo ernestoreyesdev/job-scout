@@ -7,7 +7,7 @@ on:
 
 jobs:
   agent:
-    name: Agent lint, types, tests and audit
+    name: Agent lint, types and tests
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -22,11 +22,9 @@ jobs:
       - run: uv run ruff check .
       - run: uv run pyright app scripts evals tests
       - run: uv run pytest
-      - name: Audit dependencies for known vulnerabilities
-        run: uv export --frozen --no-dev --no-hashes > "$RUNNER_TEMP/requirements.txt" && uvx pip-audit -r "$RUNNER_TEMP/requirements.txt"
 
   mcp:
-    name: MCP server lint, types, tests and audit
+    name: MCP server lint, types and tests
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -41,11 +39,9 @@ jobs:
       - run: uv run ruff check .
       - run: uv run pyright job_scout_mcp tests
       - run: uv run pytest
-      - name: Audit dependencies for known vulnerabilities
-        run: uv export --frozen --no-dev --no-hashes > "$RUNNER_TEMP/requirements.txt" && uvx pip-audit -r "$RUNNER_TEMP/requirements.txt"
 
   web:
-    name: Web lint, types, tests, build and audit
+    name: Web lint, types, tests and build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -57,8 +53,6 @@ jobs:
       - run: npx turbo run lint typecheck test
       # Its own step: next build and next typegen both write to .next, so running them together can collide.
       - run: npx turbo run build
-      - name: Audit dependencies for high-severity vulnerabilities
-        run: npm audit --audit-level=high
 
   e2e:
     name: Web browser tests
@@ -96,6 +90,24 @@ jobs:
           path: apps/web/playwright-report
           retention-days: 7
 
+  # Reports known vulnerabilities in the locked dependencies without holding the production deploy.
+  audit:
+    name: Dependency audits
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - name: Audit agent dependencies
+        working-directory: services/agent
+        run: uv export --frozen --no-dev --no-hashes > "$RUNNER_TEMP/agent.txt" && uvx pip-audit -r "$RUNNER_TEMP/agent.txt"
+      - name: Audit MCP server dependencies
+        if: ${{ !cancelled() }}
+        working-directory: services/mcp
+        run: uv export --frozen --no-dev --no-hashes > "$RUNNER_TEMP/mcp.txt" && uvx pip-audit -r "$RUNNER_TEMP/mcp.txt"
+      - name: Audit web dependencies for high-severity vulnerabilities
+        if: ${{ !cancelled() }}
+        run: npm audit --audit-level=high
+
   secrets:
     name: Secret scan of git history
     runs-on: ubuntu-latest
@@ -120,7 +132,7 @@ jobs:
       - run: supabase db reset --workdir infra
       - run: supabase test db --workdir infra
 
-  # Applies new migrations to the hosted database once every check passes; Vercel's Deployment Checks hold the
+  # Applies new migrations to the hosted database once the checks it needs pass; Vercel's Deployment Checks hold the
   # production deploy until this job succeeds, so new code goes live after its migrations. It also runs when a check
   # failed, and fails then, since Vercel treats a skipped check as passed.
   migrate:
