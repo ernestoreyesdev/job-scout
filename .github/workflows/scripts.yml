@@ -1,0 +1,51 @@
+name: One-off script
+
+# Runs one of the agent's scripts against production on demand from the Actions tab. Apply adds --apply for scripts
+# that preview their changes without it.
+on:
+  workflow_dispatch:
+    inputs:
+      script:
+        description: Script to run
+        required: true
+        type: choice
+        options:
+          - relink_hiring_posts
+          - add_linked_boards
+          - add_named_companies
+          - backfill_embeddings
+      apply:
+        description: Save the changes
+        type: boolean
+        default: false
+
+concurrency:
+  group: one-off-script
+  cancel-in-progress: false
+
+jobs:
+  run:
+    name: Run ${{ inputs.script }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: services/agent
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      # The production project's publishable key, which browsers also get.
+      SUPABASE_ANON_KEY: sb_publishable_ML1-WzivMGMVz3oWF1AVcA_kjB4oJgn # gitleaks:allow
+      # Required by the agent's settings, unused by the scripts.
+      AGENT_ENCRYPTION_KEY: unused
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: uv python install 3.12
+      - run: uv sync --locked --no-dev
+      - run: uv run python -m "scripts.$SCRIPT" ${{ inputs.apply && '--apply' || '' }}
+        env:
+          SCRIPT: ${{ inputs.script }}
