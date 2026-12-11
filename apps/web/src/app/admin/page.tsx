@@ -1,4 +1,4 @@
-import { ChevronDown, Eye, Funnel, ImageIcon, MousePointerClick, Move, Repeat, Server, ShieldCheck, Target, type LucideIcon } from "lucide-react";
+import { ChevronDown, CircleAlert, Eye, Funnel, ImageIcon, MousePointerClick, Move, Repeat, SearchX, Server, ShieldCheck, Target, WifiOff, type LucideIcon } from "lucide-react";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
@@ -297,92 +297,91 @@ function HealthSection({ stats, names }: { stats: AdminStats; names: Map<string,
 
   return (
     <SectionCard collapsible title="Health" description={`Problems over the last ${stats.days} days.`}>
-      <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <StatTile label="Failed runs" value={failed.length} note={`of ${stats.runs.length} runs`} tone={failed.length ? "rose" : undefined} />
-        <StatTile
-          label="Timed out"
-          value={timedOut}
-          note={`Stopped after ${RUN_TIME_LIMIT_MINUTES} minutes`}
-          tone={timedOut ? "rose" : undefined}
-        />
-        <StatTile label="Boards unreachable" value={unreachable.size} tone={unreachable.size ? "amber" : undefined} />
-        <StatTile label="Boards going missing" value={missing.length} tone={missing.length ? "amber" : undefined} />
-      </dl>
-      <p className="mt-6 text-sm font-medium">Failures</p>
-      {groups.size === 0 ? (
-        <p className="mt-2 text-sm text-muted-foreground">None.</p>
-      ) : (
-        <ul className="mt-2 divide-y rounded-lg border text-sm">
+      <div className="grid items-start gap-4 lg:grid-cols-3">
+        <HealthTile
+          tone="rose"
+          icon={CircleAlert}
+          title="Failed runs"
+          question="Runs that ended with an error instead of finishing."
+          value={`${failed.length} of ${stats.runs.length}`}
+          note={`runs failed · ${timedOut} timed out`}
+          how={`A search, rescore or other run that stopped on an error. Timed out means it ran past ${RUN_TIME_LIMIT_MINUTES} minutes.`}
+          list="failures"
+          count={Math.min(groups.size, RECENT_FAILURES)}
+        >
           {[...groups.values()].slice(0, RECENT_FAILURES).map((group) => {
             const [latest] = group.runs;
             const days = [...new Set(group.runs.map((run) => ISO_DAY.format(new Date(run.created_at))))];
             const errorText = latest.run_error?.detail ?? latest.error ?? "No error message";
             return (
-              <li key={`${group.kind}|${group.title}`}>
-                <details className="group">
-                  <summary className="flex cursor-pointer list-none items-center gap-2.5 px-3 py-2 [&::-webkit-details-marker]:hidden">
-                    <span aria-hidden className="size-2 shrink-0 rounded-full bg-destructive" />
-                    <span className="min-w-0 flex-1">
-                      {group.title} <span className="text-muted-foreground capitalize">· {group.kind}</span>
-                    </span>
-                    <ChevronDown aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
-                  </summary>
-                  <div className="space-y-2 px-3 pb-3 pl-7.5">
-                    <p className="text-xs text-muted-foreground">
-                      {group.runs.length} {group.runs.length === 1 ? "time" : "times"} · {days.join(", ")}
-                      {latest.error_code && (
-                        <span className="ml-2 rounded-full bg-muted px-2 py-0.5">{latest.error_code.replace("_", " ")}</span>
-                      )}
-                    </p>
-                    <div className="relative">
-                      <p className="rounded-md bg-muted/50 p-2 pr-9 font-mono text-xs break-words whitespace-pre-wrap text-muted-foreground">
-                        {errorText}
-                      </p>
-                      <CopyButton text={errorText} label="Copy error" className="absolute top-1 right-1 text-muted-foreground" />
-                    </div>
-                  </div>
-                </details>
+              <li key={`${group.kind}|${group.title}`} className={cn("rounded-lg p-4", EVAL_STYLES.rose.run)}>
+                <p className={cn("font-medium", EVAL_STYLES.rose.text)}>{group.title}</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  <span className="capitalize">{group.kind}</span> · {group.runs.length} {group.runs.length === 1 ? "time" : "times"} · {days.join(", ")}
+                  {latest.error_code && <span className="ml-2 rounded-full bg-muted px-2 py-0.5">{latest.error_code.replace("_", " ")}</span>}
+                </p>
+                <div className="relative mt-2">
+                  <p className="rounded-md bg-background/60 p-2 pr-9 font-mono text-xs break-words whitespace-pre-wrap text-muted-foreground">{errorText}</p>
+                  <CopyButton text={errorText} label="Copy error" className="absolute top-1 right-1 text-muted-foreground" />
+                </div>
               </li>
             );
           })}
-        </ul>
-      )}
-      <p className="mt-6 text-sm font-medium">
-        Boards at risk <span className="font-normal text-muted-foreground">· removed after {stats.max_missed_checks} misses</span>
-      </p>
-      {unreachable.size + missing.length === 0 ? (
-        <p className="mt-2 text-sm text-muted-foreground">None.</p>
-      ) : (
-        <ul className="mt-2 divide-y rounded-lg border text-sm">
+        </HealthTile>
+        <HealthTile
+          tone="amber"
+          icon={WifiOff}
+          title="Boards unreachable"
+          question="Boards a search couldn't fetch."
+          value={String(unreachable.size)}
+          note={`${unreachable.size === 1 ? "board" : "boards"}${unreachable.size ? ` · last ${ISO_DAY.format(new Date([...unreachable.values()].reduce((last, seen) => (seen.last > last ? seen.last : last), "")))}` : ""}`}
+          how="The job system errored or didn't answer, so that search skipped its jobs. It doesn't count as a miss."
+          list="boards"
+          count={unreachable.size}
+        >
           {[...unreachable.entries()].map(([board, seen]) => (
-            <li key={`unreachable-${board}`} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-3 py-2">
-              <span className="font-medium">{names.get(board) ?? board}</span>
-              <span className="font-mono text-xs text-muted-foreground">{board.split("/")[0]}</span>
-              <span className="ml-auto text-muted-foreground">
+            <li key={board} className={cn("rounded-lg p-4", EVAL_STYLES.amber.run)}>
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="min-w-0 truncate font-medium">{names.get(board) ?? board}</span>
+                <span className="shrink-0 font-mono text-xs text-muted-foreground">{board.split("/")[0]}</span>
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground">
                 Unreachable in {seen.count} {seen.count === 1 ? "search" : "searches"}, last {ISO_DAY.format(new Date(seen.last))}
-              </span>
+              </p>
             </li>
           ))}
+        </HealthTile>
+        <HealthTile
+          tone="blue"
+          icon={SearchX}
+          title="Boards going missing"
+          question="Boards the job system says no longer exist."
+          value={String(missing.length)}
+          note={`${missing.length === 1 ? "company" : "companies"} · removed at ${stats.max_missed_checks} misses`}
+          how={`Each check that finds the board gone counts as a miss. After ${stats.max_missed_checks}, the company leaves the directory.`}
+          list="boards"
+          count={missing.length}
+        >
           {missing.map((company) => (
-            <li key={`missing-${company.source}/${company.board}`} className="flex items-center gap-3 px-3 py-2">
-              <span className="min-w-0 flex-1 truncate">
-                <span className="font-medium">{company.name}</span>{" "}
-                <span className="font-mono text-xs text-muted-foreground" title={`${company.source}/${company.board}`}>
-                  {company.source}
+            <li key={`${company.source}/${company.board}`} className={cn("rounded-lg p-4", EVAL_STYLES.blue.run)}>
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="min-w-0 truncate font-medium">{company.name}</span>
+                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                  {company.missed_checks} of {stats.max_missed_checks}
                 </span>
-              </span>
-              <span aria-hidden className="flex gap-1">
+              </div>
+              <p className="mt-0.5 font-mono text-xs text-muted-foreground" title={`${company.source}/${company.board}`}>
+                {company.source}
+              </p>
+              <span aria-hidden className="mt-2 flex gap-1">
                 {Array.from({ length: stats.max_missed_checks }, (_, index) => (
-                  <span key={index} className={cn("size-2 rounded-full", index < company.missed_checks ? "bg-amber-500" : "bg-foreground/15")} />
+                  <span key={index} className={cn("size-2 rounded-full", index < company.missed_checks ? EVAL_STYLES.blue.bar : "bg-foreground/15")} />
                 ))}
               </span>
-              <span className="w-12 text-right text-muted-foreground tabular-nums">
-                {company.missed_checks} of {stats.max_missed_checks}
-              </span>
             </li>
           ))}
-        </ul>
-      )}
+        </HealthTile>
+      </div>
     </SectionCard>
   );
 }
@@ -1155,6 +1154,59 @@ function VitalTile({ info, rows }: { info: (typeof VITAL_INFO)[number]; rows: Ad
               </li>
             ))}
           </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function HealthTile({
+  tone,
+  icon: Icon,
+  title,
+  question,
+  value,
+  note,
+  how,
+  list,
+  count,
+  children,
+}: {
+  tone: Tone & keyof typeof EVAL_STYLES;
+  icon: LucideIcon;
+  title: string;
+  question: string;
+  value: string;
+  note: string;
+  how: string;
+  list: string;
+  count: number;
+  children: React.ReactNode;
+}) {
+  const style = EVAL_STYLES[tone];
+  return (
+    <div className={cn("rounded-xl border p-5", style.tile)}>
+      <span aria-hidden className={cn("flex size-9 items-center justify-center rounded-lg", TONES[tone])}>
+        <Icon className="size-4.5" />
+      </span>
+      <p className="mt-3 font-semibold">{title}</p>
+      <p className="text-sm text-muted-foreground">{question}</p>
+      <p className={cn("mt-5 text-3xl font-semibold tabular-nums", count ? style.text : "text-muted-foreground")}>{value}</p>
+      <p className="text-sm text-muted-foreground">{note}</p>
+      <div className="mt-5">
+        <p className={cn("text-sm font-medium", style.text)}>How it&apos;s measured</p>
+        <p className="mt-1 text-sm text-muted-foreground">{how}</p>
+      </div>
+      {count > 0 && (
+        <details className="group/list mt-4 border-t pt-3">
+          <summary className={cn("flex cursor-pointer list-none items-center justify-between text-sm font-medium [&::-webkit-details-marker]:hidden", style.text)}>
+            <span>
+              <span className="group-open/list:hidden">View {list}</span>
+              <span className="hidden group-open/list:inline">Hide {list}</span> ({count})
+            </span>
+            <ChevronDown aria-hidden className="size-4 transition-transform group-open/list:rotate-180" />
+          </summary>
+          <ul className="mt-3 space-y-2 text-sm">{children}</ul>
         </details>
       )}
     </div>
