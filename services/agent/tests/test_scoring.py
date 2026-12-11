@@ -65,6 +65,7 @@ class SequenceMessages:
                 years_experience=None,
                 tech_stack=[],
                 workplace_type=None,
+                summary=None,
             ),
         )
         return SimpleNamespace(parsed_output=fit, stop_reason="end_turn", usage=SimpleNamespace(input_tokens=0, output_tokens=0))

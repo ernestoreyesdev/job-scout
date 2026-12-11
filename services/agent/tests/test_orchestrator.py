@@ -43,6 +43,7 @@ FIT = FitScore(
         years_experience=5,
         tech_stack=["Python"],
         workplace_type="remote",
+        summary="Builds the backend services in Python.",
     ),
 )
 SETTINGS = Settings(
@@ -1042,6 +1043,7 @@ def test_scoring_saves_the_facts_read_from_each_posting_and_its_description():
     assert filters == {"id": "eq.posting-1"}
     assert (patch["salary_min"], patch["salary_max"], patch["years_experience"]) == (150000, 190000, 5)
     assert patch["tech_stack"] == ["Python"] and patch["workplace_type"] == "remote" and patch["details_extracted_at"]
+    assert patch["summary"] == "Builds the backend services in Python."
     assert patch["description"] == job.description
     assert patch["description_hash"] == hashlib.md5(job.description.encode()).hexdigest()
 

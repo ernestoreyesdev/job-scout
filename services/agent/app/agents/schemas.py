@@ -51,6 +51,12 @@ class JobDetails(BaseModel):
         )
     )
     workplace_type: WorkplaceType | None = Field(description="onsite, hybrid or remote when the posting says so.")
+    summary: str | None = Field(
+        description=(
+            "Two to four complete sentences on what this role does, its team or product and its stack, using only the "
+            "posting's own facts and nothing about the resume. Null when the posting says too little."
+        )
+    )
 
 
 class FitScore(BaseModel):
@@ -166,6 +172,10 @@ class HiringJob(BaseModel):
     title: str = Field(description="One role's job title, e.g. 'Senior Backend Engineer'.")
     location: str | None = Field(description="Where the role is based, as the post states it, e.g. 'Remote (US)' or 'NYC'.")
     workplace_type: WorkplaceType | None = Field(description="onsite, hybrid or remote when the post says; otherwise null.")
+    link: str | None = Field(description="This role's own job page URL exactly as the post writes it, else null.")
+    lines: list[int] = Field(
+        description="Line numbers of the post's lines about the company in general and about this role; never lines about its other roles."
+    )
 
 
 class HiringJobs(BaseModel):

@@ -10,8 +10,9 @@ import httpx
 
 from app.agents.claude import parse
 from app.agents.hiring_threads.prompts import EXTRACTION_STEP, EXTRACTION_SYSTEM, extraction_message
-from app.agents.schemas import HiringJobs
+from app.agents.schemas import HiringJob, HiringJobs
 from app.constants import HTTP_TIMEOUT, USER_AGENT
+from app.sources import board_from_url, describe, fetch_board, job_at_link, job_from_link
 from app.sources.base import HACKER_NEWS, Posting
 from app.sources.http import send
 from app.sources.text import html_to_text
@@ -29,6 +30,8 @@ THREAD_TITLE = "Ask HN: Who is hiring?"
 THREADS = 2
 POSTS_PER_CALL = 25
 CALL_CONCURRENCY = 4
+LINK_CONCURRENCY = 4
+ANCHOR = re.compile(r'<a\s[^>]*href="([^"]+)"[^>]*>.*?</a>', re.DOTALL)
 # Threads read within this long are served from memory.
 CACHE_SECONDS = 60 * 60
 
@@ -55,7 +58,7 @@ def recent_posts(http: httpx.Client | None = None) -> list[HiringPost]:
         item = send(lambda: http.get(f"{API}/items/{thread}"))
         item.raise_for_status()
         return [
-            HiringPost(str(child["id"]), html_to_text(child["text"]), datetime.fromisoformat(child["created_at"]))
+            HiringPost(str(child["id"]), post_text(child["text"]), datetime.fromisoformat(child["created_at"]))
             for child in item.json()["children"]
             if child.get("text")
         ]
@@ -94,8 +97,9 @@ def _extract(client: Any, model: str, posts: list[HiringPost]) -> list[Posting]:
 
     roles: dict[int, int] = {}
     postings = []
+    links: list[str | None] = []
     for job in found.jobs:
-        if not 0 <= job.post < len(posts) or not job.company.strip() or not job.title.strip():
+        if not valid(job, posts):
             continue
         post = posts[job.post]
         roles[job.post] = roles.get(job.post, 0) + 1
@@ -108,12 +112,14 @@ def _extract(client: Any, model: str, posts: list[HiringPost]) -> list[Posting]:
                 company=job.company.strip(),
                 location=job.location,
                 url=POST_URL.format(post.id),
-                description=post.text,
+                description=role_text(post.text, job.lines),
                 posted_at=post.posted_at,
                 workplace_type=job.workplace_type,
             )
         )
-    return postings
+        links.append(job.link if job.link and job.link in post.text else None)
+    with ContextThreadPool(max_workers=LINK_CONCURRENCY) as pool:
+        return list(pool.map(linked, postings, links))
 
 
 def post_id(posting: Posting) -> str:
@@ -130,3 +136,49 @@ def cached_recent_posts() -> list[HiringPost]:
     with _cache_lock:
         _cache[:] = [(time.monotonic(), posts)]
     return posts
+
+
+def post_text(content: str) -> str:
+    """A post's plain text, with each link written out in full where Hacker News shortens its label."""
+    return html_to_text(ANCHOR.sub(r"\1", content))
+
+
+def role_text(text: str, lines: list[int]) -> str:
+    """The post's lines numbered in `lines`, in post order, or the whole post when none of them exist."""
+    all_lines = text.splitlines()
+    kept = [all_lines[number - 1] for number in sorted(set(lines)) if 1 <= number <= len(all_lines)]
+    return "\n".join(kept) or text
+
+
+def valid(job: HiringJob, posts: list[HiringPost]) -> bool:
+    return 0 <= job.post < len(posts) and bool(job.company.strip()) and bool(job.title.strip())
+
+
+def linked(posting: Posting, link: str | None) -> Posting:
+    """
+    The role read from its own job board link: that posting's link, location and description, kept as a Hacker News
+    role so its post counts as read. The role as the post states it when the link isn't on a known board or can't be read.
+    """
+    bare = link.split("#")[0].split("?")[0].rstrip("/") if link else ""
+    board = board_from_url(bare) if bare else None
+    if not board:
+        return posting
+    source, slug = board
+    try:
+        listed = fetch_board(source, slug, posting.company)
+        match = job_at_link(source, listed, bare) or job_from_link(source, slug, bare, posting.company)
+        description = describe(match) if match else ""
+    except Exception as error:
+        logger.info("reading a hiring post's job link failed: %s", error)
+        return posting
+    if not match or not description:
+        return posting
+    return posting.model_copy(
+        update={
+            "url": match.url or bare,
+            "location": match.location or posting.location,
+            "workplace_type": match.workplace_type or posting.workplace_type,
+            "description": description,
+            "linked_source": source,
+        }
+    )

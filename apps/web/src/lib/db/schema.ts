@@ -172,6 +172,8 @@ export type PostingRow = {
   years_experience: number | null;
   tech_stack: string[];
   details_extracted_at: string | null;
+  summary: string | null;
+  linked_source: JobSourceRow | null;
   created_at: string;
   updated_at: string;
 };

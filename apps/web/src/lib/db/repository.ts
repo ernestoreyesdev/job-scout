@@ -33,7 +33,7 @@ const RUN_COLUMNS = "id, user_id, kind, input, status, error, error_code, progre
 export type JobFinderClient = SupabaseClient<Database>;
 
 const TRACKED_JOB_COLUMNS =
-  "*, posting:postings!inner(id, source, board, external_id, title, company, location, url, posted_at, workplace_type, closed_at, salary_min, salary_max, salary_currency, salary_period, clearance, visa_sponsorship, years_experience, tech_stack, details_extracted_at, created_at, updated_at), events:application_events(status, changed_at)";
+  "*, posting:postings!inner(id, source, board, external_id, title, company, location, url, posted_at, workplace_type, closed_at, salary_min, salary_max, salary_currency, salary_period, clearance, visa_sponsorship, years_experience, tech_stack, details_extracted_at, summary, linked_source, created_at, updated_at), events:application_events(status, changed_at)";
 
 type SignalSources = {
   reposted: Set<string>;

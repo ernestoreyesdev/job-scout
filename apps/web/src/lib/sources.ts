@@ -1,0 +1,22 @@
+/** The name each job source shows as. */
+export const SOURCE_LABELS: Record<string, string> = {
+  greenhouse: "Greenhouse",
+  lever: "Lever",
+  ashby: "Ashby",
+  smartrecruiters: "SmartRecruiters",
+  workable: "Workable",
+  recruitee: "Recruitee",
+  workday: "Workday",
+  personio: "Personio",
+  bamboohr: "BambooHR",
+  icims: "iCIMS",
+  jobvite: "Jobvite",
+  gem: "Gem",
+  rippling: "Rippling",
+  pinpoint: "Pinpoint",
+  teamtailor: "Teamtailor",
+  polymer: "Polymer",
+  oracle: "Oracle",
+  hackernews: "Hacker News",
+  manual: "Entered by hand",
+};

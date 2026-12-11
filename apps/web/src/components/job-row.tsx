@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { useState, type MouseEvent, type ReactNode } from "react";
 
-import { analyzeGaps, deleteApplication, loadJobText, updateApplication } from "@/app/actions";
+import { analyzeGaps, deleteApplication, updateApplication } from "@/app/actions";
 import { EditJob } from "@/components/edit-job";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -35,6 +35,7 @@ import {
   type TrackedJob,
 } from "@/lib/db";
 import { ISO_DAY } from "@/lib/format";
+import { SOURCE_LABELS } from "@/lib/sources";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
 
@@ -91,8 +92,6 @@ export function JobRow({
 }) {
   const { run, pending, error } = useAction();
   const [expanded, setExpanded] = useState(false);
-  const [description, setDescription] = useState<string | null>(null);
-  const [descriptionOpen, setDescriptionOpen] = useState(false);
   const { openDays, reposted, duplicateOf, rejectionIssue, mismatches } = job.signals;
   const { posting } = job;
   const staleResume = currentResumeId !== null && job.fit_score !== null && job.resume_id !== currentResumeId;
@@ -168,7 +167,7 @@ export function JobRow({
         ? `${ISO_DAY.format(new Date(posting.posted_at))}${openDays !== null ? `, open ${openDays} ${openDays === 1 ? "day" : "days"}` : ""}`
         : "Not stated",
     },
-    { label: "Source", value: job.added_by === "user" ? "Added by you" : "Found by search" },
+    { label: "Source", value: sourceLabel(job) },
   ];
 
   const jobSummary = [
@@ -208,13 +207,6 @@ export function JobRow({
 
   function remove() {
     run(() => deleteApplication(job.id), "Could not delete.");
-  }
-
-  function toggleDescription() {
-    setDescriptionOpen(!descriptionOpen);
-    if (description === null) {
-      run(() => loadJobText(job.id), "Could not load the description.", (result) => setDescription(result.text?.description ?? null));
-    }
   }
 
   function toggleFromCard(event: MouseEvent) {
@@ -334,6 +326,12 @@ export function JobRow({
                 ))}
               </ul>
             )}
+            {posting.summary && (
+              <div>
+                <p className={FIELD_LABEL}>Summary</p>
+                <p className="mt-0.5 text-sm">{posting.summary}</p>
+              </div>
+            )}
             <dl className="grid grid-cols-1 gap-x-6 gap-y-3 min-[420px]:grid-cols-2 md:grid-cols-3">
               {facts.map((fact) => (
                 <div key={fact.label}>
@@ -354,22 +352,6 @@ export function JobRow({
                 </div>
               </div>
             )}
-            <div>
-              <button
-                type="button"
-                onClick={toggleDescription}
-                aria-expanded={descriptionOpen}
-                className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
-              >
-                {descriptionOpen ? "Hide description" : "Show description"}
-                <ChevronDown className={cn("size-3.5 transition-transform", descriptionOpen && "rotate-180")} />
-              </button>
-              {descriptionOpen && (
-                <p className="mt-2 max-h-96 overflow-y-auto whitespace-pre-line text-[13px] text-muted-foreground">
-                  {description === null ? (pending ? "Loading…" : "") : description.trim() || "No description saved for this job."}
-                </p>
-              )}
-            </div>
           </JobSection>
           <JobSection
             Icon={Target}
@@ -664,4 +646,12 @@ function GapItemRow({
       )}
     </li>
   );
+}
+
+/** Where a job came from: added by the user, its board, or the board a Hacker News role links to and where it was found. */
+function sourceLabel(job: TrackedJob): string {
+  if (job.added_by === "user") return "Added by you";
+  const found = SOURCE_LABELS[job.posting.source] ?? job.posting.source;
+  const linked = job.posting.linked_source;
+  return linked ? `${SOURCE_LABELS[linked] ?? linked}, found on ${found}` : found;
 }

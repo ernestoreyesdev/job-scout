@@ -30,30 +30,9 @@ import {
   type SourceStats,
 } from "@/lib/insights";
 import { getSignedInSource } from "@/lib/repository";
+import { SOURCE_LABELS } from "@/lib/sources";
 import { TONES } from "@/lib/tones";
 import { cn } from "@/lib/utils";
-
-const SOURCE_LABELS: Record<string, string> = {
-  greenhouse: "Greenhouse",
-  lever: "Lever",
-  ashby: "Ashby",
-  smartrecruiters: "SmartRecruiters",
-  workable: "Workable",
-  recruitee: "Recruitee",
-  workday: "Workday",
-  personio: "Personio",
-  bamboohr: "BambooHR",
-  icims: "iCIMS",
-  jobvite: "Jobvite",
-  gem: "Gem",
-  rippling: "Rippling",
-  pinpoint: "Pinpoint",
-  teamtailor: "Teamtailor",
-  polymer: "Polymer",
-  oracle: "Oracle",
-  hackernews: "Hacker News",
-  manual: "Entered by hand",
-};
 
 const ADDED_BY_LABELS: Record<FunnelJob["addedBy"], string> = { search: "Found by search", user: "Added by you" };
 

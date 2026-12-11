@@ -46,7 +46,10 @@ BOARD_SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
 
 class Posting(BaseModel):
-    """A job posting normalized across sources; mirrors the postings table, with its row id once saved or loaded."""
+    """
+    A job posting normalized across sources; mirrors the postings table, with its row id once saved or loaded. A Hacker
+    News role read from its own job board link names that board's system in `linked_source`.
+    """
 
     source: SourceName
     board: str
@@ -58,6 +61,7 @@ class Posting(BaseModel):
     description: str
     posted_at: datetime | None
     workplace_type: WorkplaceType | None = None
+    linked_source: SourceName | None = None
     id: str | None = None
 
     @field_validator("title", "company")
