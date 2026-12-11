@@ -1,4 +1,4 @@
-import { ChevronDown, Funnel, Repeat, ShieldCheck, Target, type LucideIcon } from "lucide-react";
+import { ChevronDown, Eye, Funnel, ImageIcon, MousePointerClick, Move, Repeat, Server, ShieldCheck, Target, type LucideIcon } from "lucide-react";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
@@ -39,14 +39,6 @@ const VITAL_THRESHOLDS = {
   CLS: [0.1, 0.25],
   READY: [2500, 4000],
 } as const;
-const VITAL_COLUMNS = [
-  { metric: "READY", label: "Data shown", stat: "median" },
-  { metric: "READY", label: "Data shown (75%)", stat: "p75" },
-  { metric: "TTFB", label: "First byte", stat: "p75" },
-  { metric: "LCP", label: "Main content", stat: "p75" },
-  { metric: "INP", label: "Response to input", stat: "p75" },
-  { metric: "CLS", label: "Layout shift", stat: "p75" },
-] as const;
 
 const STEP_LABELS: Record<string, string> = {
   companies: "Checking companies",
@@ -395,61 +387,18 @@ function HealthSection({ stats, names }: { stats: AdminStats; names: Map<string,
   );
 }
 
-/** How fast each page loads for real users, from the measurements their browsers reported. */
+/** How fast each page loads for real users, one tile per measurement. */
 function PageSpeedSection({ vitals, days }: { vitals: AdminStats["vitals"]; days: number }) {
-  const pages = [...new Set(vitals.map((row) => row.page))];
-  const find = (page: string, metric: string) => vitals.find((row) => row.page === page && row.metric === metric);
-
   return (
-    <SectionCard collapsible
-      title="Page speed"
-      description={`What signed-in users' browsers measured over the last ${days} days. Data shown is from opening a page, by a click or a full load, until its data is on screen; the other columns only cover full loads in most browsers. 75% means three in four were at least this fast. Green is good, yellow needs work and red is poor.`}
-    >
-      {pages.length === 0 ? (
+    <SectionCard collapsible title="Page speed" description={`What signed-in users' browsers measured over the last ${days} days.`}>
+      {vitals.length === 0 ? (
         <p className="text-sm text-muted-foreground">No measurements yet. Browsers report them from now on.</p>
       ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Page</TableHead>
-              <TableHead className="text-right">Loads</TableHead>
-              {VITAL_COLUMNS.map((column) => (
-                <TableHead key={column.label} className="text-right">
-                  {column.label}
-                </TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {pages.map((page) => (
-              <TableRow key={page}>
-                <TableCell>{page}</TableCell>
-                <TableCell className="text-right tabular-nums">{find(page, "READY")?.count ?? find(page, "TTFB")?.count ?? "–"}</TableCell>
-                {VITAL_COLUMNS.map((column) => {
-                  const row = find(page, column.metric);
-                  const value = row?.[column.stat];
-                  const [good, poor] = VITAL_THRESHOLDS[column.metric];
-                  return (
-                    <TableCell
-                      key={column.label}
-                      className={cn(
-                        "text-right tabular-nums",
-                        value !== undefined &&
-                          (value <= good
-                            ? "text-emerald-600 dark:text-emerald-400"
-                            : value > poor
-                              ? "text-destructive"
-                              : "text-yellow-600 dark:text-yellow-400"),
-                      )}
-                    >
-                      {value === undefined ? "–" : column.metric === "CLS" ? value.toFixed(2) : seconds(Math.round(value))}
-                    </TableCell>
-                  );
-                })}
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+        <div className="grid items-start gap-4 lg:grid-cols-2">
+          {VITAL_INFO.map((info) => (
+            <VitalTile key={info.metric} info={info} rows={vitals.filter((row) => row.metric === info.metric)} />
+          ))}
+        </div>
       )}
     </SectionCard>
   );
@@ -878,6 +827,12 @@ const EVAL_STYLES = {
     bar: "bg-amber-500",
     run: "bg-amber-100/60 dark:bg-amber-900/20",
   },
+  rose: {
+    tile: "border-rose-200 bg-rose-50/50 dark:border-rose-900/60 dark:bg-rose-950/25",
+    text: "text-rose-700 dark:text-rose-300",
+    bar: "bg-rose-500",
+    run: "bg-rose-100/60 dark:bg-rose-900/20",
+  },
   gray: { tile: "bg-muted/40", text: "text-foreground", bar: "bg-muted-foreground", run: "bg-muted/60" },
 } as const;
 
@@ -939,13 +894,13 @@ function EvalTile({ name, runs }: { name: string; runs: AdminStats["evals"] }) {
         </div>
       )}
       <p className="mt-3 text-xs text-muted-foreground">{evalDetails(latest)}</p>
-      <details className="group mt-4 border-t pt-3">
+      <details className="group/list mt-4 border-t pt-3">
         <summary className={cn("flex cursor-pointer list-none items-center justify-between text-sm font-medium [&::-webkit-details-marker]:hidden", style.text)}>
           <span>
-            <span className="group-open:hidden">View runs</span>
-            <span className="hidden group-open:inline">Hide runs</span> ({runs.length})
+            <span className="group-open/list:hidden">View runs</span>
+            <span className="hidden group-open/list:inline">Hide runs</span> ({runs.length})
           </span>
-          <ChevronDown aria-hidden className="size-4 transition-transform group-open:rotate-180" />
+          <ChevronDown aria-hidden className="size-4 transition-transform group-open/list:rotate-180" />
         </summary>
         <ul className="mt-3 space-y-3">
           {runs.map((run) => (
@@ -1062,4 +1017,146 @@ function evalDetails(run: AdminStats["evals"][number]): string {
   return [run.created_at.slice(0, 10), run.prompt_version, extra, run.cost === null ? null : DOLLARS.format(Number(run.cost))]
     .filter(Boolean)
     .join(" · ");
+}
+
+const VITAL_INFO: { metric: keyof typeof VITAL_THRESHOLDS; tone: Tone & keyof typeof EVAL_STYLES; icon: LucideIcon; title: string; question: string; how: string }[] = [
+  {
+    metric: "READY",
+    tone: "blue",
+    icon: Eye,
+    title: "Data shown",
+    question: "How long until a page's data is on screen, by a click or a full load?",
+    how: "The time from opening the page until its data appears. Each page shows the time three in four loads beat (75%).",
+  },
+  {
+    metric: "INP",
+    tone: "violet",
+    icon: MousePointerClick,
+    title: "Response to input",
+    question: "How long does a click or key press take to show on screen?",
+    how: "The slowest response during a visit, from the input to the next frame. Most browsers report it for full loads only.",
+  },
+  {
+    metric: "TTFB",
+    tone: "teal",
+    icon: Server,
+    title: "First byte",
+    question: "How fast does the server start answering a full load?",
+    how: "The time from the request until the first byte of the page arrives, three in four loads (75%).",
+  },
+  {
+    metric: "LCP",
+    tone: "amber",
+    icon: ImageIcon,
+    title: "Main content",
+    question: "How long until the largest text or image is painted on a full load?",
+    how: "The time until the biggest element in view finishes painting, three in four loads (75%). Most browsers report it for full loads only.",
+  },
+  {
+    metric: "CLS",
+    tone: "rose",
+    icon: Move,
+    title: "Layout shift",
+    question: "Does content jump around while the page is open?",
+    how: "A score for how far visible content moves without input, from the worst burst of moves. 0 means nothing moved. Most browsers report it for full loads only.",
+  },
+];
+
+function VitalTile({ info, rows }: { info: (typeof VITAL_INFO)[number]; rows: AdminStats["vitals"] }) {
+  const style = EVAL_STYLES[info.tone];
+  const Icon = info.icon;
+  const [good, poor] = VITAL_THRESHOLDS[info.metric];
+  const scale = poor * 1.5;
+  const format = (value: number) => (info.metric === "CLS" ? value.toFixed(2) : seconds(Math.round(value)));
+  const band = (value: number) => (value <= good ? "good" : value > poor ? "poor" : "work");
+  const BAND_TEXT = { good: "text-emerald-600 dark:text-emerald-400", work: "text-yellow-600 dark:text-yellow-400", poor: "text-destructive" };
+  const BAND_BG = { good: "bg-emerald-500", work: "bg-yellow-500", poor: "bg-destructive" };
+  const goodCount = rows.filter((row) => band(row.p75) === "good").length;
+  const poorCount = rows.filter((row) => band(row.p75) === "poor").length;
+  const worst = rows.reduce<(typeof rows)[number] | undefined>((max, row) => (!max || row.p75 > max.p75 ? row : max), undefined);
+  return (
+    <div className={cn("rounded-xl border p-5", style.tile)}>
+      <div className="flex items-start gap-3">
+        <span aria-hidden className={cn("flex size-9 shrink-0 items-center justify-center rounded-lg", TONES[info.tone])}>
+          <Icon className="size-4.5" />
+        </span>
+        <div className="min-w-0">
+          <p className="font-semibold">{info.title}</p>
+          <p className="text-sm text-muted-foreground">{info.question}</p>
+        </div>
+      </div>
+      {rows.length === 0 ? (
+        <p className="mt-5 text-sm text-muted-foreground">No measurements yet.</p>
+      ) : (
+        <>
+          <p className={cn("mt-5 text-3xl font-semibold tabular-nums", goodCount * 4 >= rows.length * 3 ? BAND_TEXT.good : BAND_TEXT.work)}>
+            {goodCount} of {rows.length}
+          </p>
+          <p className="text-sm text-muted-foreground">
+            pages good
+            {worst &&
+              (poorCount > 1
+                ? ` · ${poorCount} poor, slowest ${worst.page} at ${format(worst.p75)}`
+                : band(worst.p75) === "good"
+                  ? ` · slowest ${worst.page} at ${format(worst.p75)}`
+                  : ` · ${worst.page} is ${band(worst.p75) === "poor" ? "poor" : "slow"} at ${format(worst.p75)}`)}
+          </p>
+          <div aria-hidden className="mt-3 flex flex-wrap gap-1.5">
+            {rows.map((row) => (
+              <span key={row.page} title={row.page} className={cn("h-2.5 w-6 rounded-sm", BAND_BG[band(row.p75)])} />
+            ))}
+          </div>
+        </>
+      )}
+      <div className="mt-5">
+        <p className={cn("text-sm font-medium", style.text)}>How it&apos;s measured</p>
+        <p className="mt-1 text-sm text-muted-foreground">{info.how}</p>
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <span className="flex items-center gap-1.5">
+            <span aria-hidden className={cn("size-2.5 rounded-sm", BAND_BG.good)} />
+            Good ≤ {format(good)}
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span aria-hidden className={cn("size-2.5 rounded-sm", BAND_BG.work)} />
+            Needs work
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span aria-hidden className={cn("size-2.5 rounded-sm", BAND_BG.poor)} />
+            Poor &gt; {format(poor)}
+          </span>
+        </div>
+      </div>
+      {rows.length > 0 && (
+        <details className="group/list mt-4 border-t pt-3">
+          <summary className={cn("flex cursor-pointer list-none items-center justify-between text-sm font-medium [&::-webkit-details-marker]:hidden", style.text)}>
+            <span>
+              <span className="group-open/list:hidden">View pages</span>
+              <span className="hidden group-open/list:inline">Hide pages</span> ({rows.length})
+            </span>
+            <ChevronDown aria-hidden className="size-4 transition-transform group-open/list:rotate-180" />
+          </summary>
+          <ul className="mt-3 space-y-2">
+            {rows.map((row) => (
+              <li key={row.page} className={cn("rounded-lg px-4 py-3", style.run)}>
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="font-medium">{row.page}</span>
+                  <span className={cn("font-semibold tabular-nums", BAND_TEXT[band(row.p75)])}>{format(row.p75)}</span>
+                </div>
+                <div aria-hidden className="relative mt-2 h-1.5 rounded-full bg-foreground/10">
+                  <div className={cn("absolute inset-y-0 left-0 min-w-1.5 rounded-full", BAND_BG[band(row.p75)])} style={{ width: `${Math.min(1, row.p75 / scale) * 100}%` }} />
+                  {[good, poor].map((line) => (
+                    <div key={line} className="absolute -inset-y-1 w-px bg-foreground/40" style={{ left: `${(line / scale) * 100}%` }} />
+                  ))}
+                </div>
+                <p className="mt-2 text-xs text-muted-foreground tabular-nums">
+                  {row.count.toLocaleString()} {row.count === 1 ? "load" : "loads"}
+                  {info.metric === "READY" && ` · median ${format(row.median)}`}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
 }
