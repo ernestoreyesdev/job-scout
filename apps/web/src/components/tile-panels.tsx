@@ -6,7 +6,7 @@ import { useId, useState, type ReactNode } from "react";
 import { CopyButton } from "@/components/copy-button";
 import { cn } from "@/lib/utils";
 
-export type TileStyle = { text: string; ring: string; badge: string };
+export type TileStyle = { value: string; accent: string; ring: string; badge: string };
 
 export type PanelTile = {
   id: string;
@@ -19,25 +19,27 @@ export type PanelTile = {
   how: string;
   list: string;
   count: number;
+  detail?: ReactNode;
   panelNote: string;
   panel: ReactNode;
+  panelClassName?: string;
 };
 
 /** A row of aligned tiles, where choosing one opens its list in a full-width panel below the row. */
-export function TilePanels({ tiles }: { tiles: PanelTile[] }) {
+export function TilePanels({ tiles, legend }: { tiles: PanelTile[]; legend?: ReactNode }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const panelId = useId();
   const open = tiles.find((tile) => tile.id === openId && tile.count > 0);
 
   return (
     <>
-      <div className="grid gap-4 lg:grid-cols-3">
-        {tiles.map((tile) => {
+      <div className="grid gap-4 lg:grid-cols-6">
+        {tiles.map((tile, index) => {
           const selected = tile === open;
           return (
             <div
               key={tile.id}
-              className={cn("row-span-4 grid grid-rows-subgrid gap-y-4 rounded-xl border bg-card p-5", selected && tile.style.ring)}
+              className={cn("row-span-4 grid grid-rows-subgrid gap-y-4 rounded-xl border bg-card p-5", tileSpan(tiles.length, index), selected && tile.style.ring)}
             >
               <div className="flex items-start gap-3">
                 <span aria-hidden className={cn("flex size-9 shrink-0 items-center justify-center rounded-lg", tile.style.badge)}>
@@ -49,11 +51,12 @@ export function TilePanels({ tiles }: { tiles: PanelTile[] }) {
                 </div>
               </div>
               <div>
-                <p className={cn("text-3xl font-semibold tabular-nums", tile.count ? tile.style.text : "text-muted-foreground")}>{tile.value}</p>
+                <p className={cn("text-3xl font-semibold tabular-nums", tile.count ? tile.style.value : "text-muted-foreground")}>{tile.value}</p>
                 <p className="text-sm text-muted-foreground">{tile.note}</p>
+                {tile.detail}
               </div>
               <div>
-                <p className={cn("text-sm font-medium", tile.style.text)}>How it&apos;s measured</p>
+                <p className={cn("text-sm font-medium", tile.style.accent)}>How it&apos;s measured</p>
                 <p className="mt-1 text-sm text-muted-foreground">{tile.how}</p>
               </div>
               <div className="self-end border-t pt-3">
@@ -63,7 +66,7 @@ export function TilePanels({ tiles }: { tiles: PanelTile[] }) {
                     aria-expanded={selected}
                     aria-controls={panelId}
                     onClick={() => setOpenId(selected ? null : tile.id)}
-                    className={cn("flex w-full cursor-pointer items-center justify-between text-sm font-medium", tile.style.text)}
+                    className={cn("flex w-full cursor-pointer items-center justify-between text-sm font-medium", tile.style.accent)}
                   >
                     <span>
                       {selected ? "Hide" : "View"} {tile.list} ({tile.count})
@@ -78,6 +81,7 @@ export function TilePanels({ tiles }: { tiles: PanelTile[] }) {
           );
         })}
       </div>
+      {legend}
       {open && (
         <div id={panelId} className="mt-4 rounded-xl border bg-card p-5">
           <div className="flex items-center gap-3">
@@ -88,7 +92,7 @@ export function TilePanels({ tiles }: { tiles: PanelTile[] }) {
               {open.title} <span className="font-normal text-muted-foreground">· {open.panelNote}</span>
             </p>
           </div>
-          <ul className="mt-2 divide-y text-sm">{open.panel}</ul>
+          <ul className={cn("mt-2 text-sm", open.panelClassName ?? "divide-y")}>{open.panel}</ul>
         </div>
       )}
     </>
@@ -120,4 +124,10 @@ export function ErrorText({ text, toggleClassName }: { text: string; toggleClass
       )}
     </div>
   );
+}
+
+function tileSpan(count: number, index: number): string {
+  if (count === 1) return "lg:col-span-6";
+  if (count % 3 === 0 || (count === 5 && index < 3)) return "lg:col-span-2";
+  return "lg:col-span-3";
 }
