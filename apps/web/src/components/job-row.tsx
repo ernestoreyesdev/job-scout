@@ -55,6 +55,16 @@ const GAP_MARKS = {
   weak: { Icon: Minus, tone: WEAK_TONE },
   covered: { Icon: Check, tone: GOOD_TONE },
 } as const;
+const ANSWER_MARKS = {
+  has: { Icon: Check, tone: GOOD_TONE },
+  lacks: { Icon: X, tone: "text-muted-foreground" },
+} as const;
+const RECOMMENDATION_LEGEND = [
+  { ...GAP_MARKS.missing, label: "Missing from your resume" },
+  { ...GAP_MARKS.weak, label: "Weak on your resume" },
+  { ...ANSWER_MARKS.has, label: "You have it" },
+  { ...ANSWER_MARKS.lacks, label: "You don't have it" },
+];
 
 /** Strengths and gaps each shown before the rest collapse into "+N more". */
 const PANEL_ITEMS = 3;
@@ -387,6 +397,14 @@ export function JobRow({
           </JobSection>
           {advice.length > 0 && !readOnly && (
             <JobSection Icon={Lightbulb} title="Recommendations" summary={adviceSummary}>
+              <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-label="Legend">
+                {RECOMMENDATION_LEGEND.map(({ Icon, tone, label }) => (
+                  <li key={label} className="flex items-center gap-1">
+                    <Icon className={cn("size-3.5", tone)} aria-hidden />
+                    {label}
+                  </li>
+                ))}
+              </ul>
               <ul className="divide-y text-sm">
                 {advice.map(({ mark, item, answer }) => (
                   <RecommendationRow key={`${mark}:${item.requirement}`} jobId={job.id} mark={mark} item={item} answer={answer} />
@@ -690,7 +708,8 @@ function RecommendationRow({ jobId, mark, item, answer }: { jobId: string; mark:
   const [editing, setEditing] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState(answer?.note ?? "");
-  const { Icon, tone } = GAP_MARKS[mark];
+  const { Icon, tone } = answer ? ANSWER_MARKS[answer.has ? "has" : "lacks"] : GAP_MARKS[mark];
+  const label = answer ? (answer.has ? "you have it" : "you don't have it") : mark;
   const asking = answer === null || editing;
 
   function save(has: boolean) {
@@ -703,9 +722,9 @@ function RecommendationRow({ jobId, mark, item, answer }: { jobId: string; mark:
   }
 
   return (
-    <li className="py-2.5">
+    <li className={cn("py-2.5", answer?.has === false && !editing && "opacity-60")}>
       <div className="flex gap-2">
-        <Icon className={cn("mt-0.5 size-4 shrink-0", tone)} aria-label={mark} />
+        <Icon className={cn("mt-0.5 size-4 shrink-0", tone)} aria-label={label} />
         <div className="min-w-0 flex-1">
           <p className="font-medium">{item.requirement}</p>
           <p className="text-[13px] text-muted-foreground">{item.suggestion}</p>
