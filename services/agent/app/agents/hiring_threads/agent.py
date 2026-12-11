@@ -28,7 +28,7 @@ MAX_TOKENS = 8000
 THREAD_TITLE = "Ask HN: Who is hiring?"
 # Monthly threads read, newest first; the latest one is thin early in the month.
 THREADS = 2
-POSTS_PER_CALL = 25
+POSTS_PER_CALL = 10
 CALL_CONCURRENCY = 4
 LINK_CONCURRENCY = 4
 ANCHOR = re.compile(r'<a\s[^>]*href="([^"]+)"[^>]*>.*?</a>', re.DOTALL)
