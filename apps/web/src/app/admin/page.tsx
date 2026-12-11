@@ -301,7 +301,7 @@ function HealthSection({ stats, names }: { stats: AdminStats; names: Map<string,
         tiles={[
           {
             id: "failures",
-            style: tileStyle("rose"),
+            style: tileStyle(failed.length ? "rose" : "gray"),
             icon: <CircleAlert className="size-4.5" />,
             title: "Failed runs",
             question: "Runs that ended with an error instead of finishing.",
@@ -315,7 +315,7 @@ function HealthSection({ stats, names }: { stats: AdminStats; names: Map<string,
               const [latest] = group.runs;
               const days = [...new Set(group.runs.map((run) => ISO_DAY.format(new Date(run.created_at))))];
               return (
-                <li key={`${group.kind}|${group.title}`} className={cn("rounded-lg p-4", EVAL_STYLES.rose.run)}>
+                <li key={`${group.kind}|${group.title}`} className="py-4">
                   <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
                     <p className={cn("font-medium", EVAL_STYLES.rose.text)}>{group.title}</p>
                     <p className="text-xs text-muted-foreground">
@@ -330,7 +330,7 @@ function HealthSection({ stats, names }: { stats: AdminStats; names: Map<string,
           },
           {
             id: "unreachable",
-            style: tileStyle("amber"),
+            style: tileStyle(unreachable.size ? "amber" : "gray"),
             icon: <WifiOff className="size-4.5" />,
             title: "Boards unreachable",
             question: "Boards a search couldn't fetch.",
@@ -343,10 +343,10 @@ function HealthSection({ stats, names }: { stats: AdminStats; names: Map<string,
             panel: [...unreachable.entries()]
               .sort((a, b) => b[1].count - a[1].count)
               .map(([board, seen]) => (
-                <li key={board} className={cn("flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 rounded-lg p-4", EVAL_STYLES.amber.run)}>
+                <li key={board} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-4">
                   <span className="min-w-0">
-                    <span className="font-medium">{names.get(board) ?? board}</span>{" "}
-                    <span className="font-mono text-xs text-muted-foreground">{board.split("/")[0]}</span>
+                    <span className="block font-medium">{names.get(board) ?? board}</span>
+                    <span className="block font-mono text-xs text-muted-foreground">{board.split("/")[0]}</span>
                   </span>
                   <span className="text-xs text-muted-foreground">
                     Unreachable in {seen.count} {seen.count === 1 ? "search" : "searches"}, last {ISO_DAY.format(new Date(seen.last))}
@@ -356,7 +356,7 @@ function HealthSection({ stats, names }: { stats: AdminStats; names: Map<string,
           },
           {
             id: "missing",
-            style: tileStyle("blue"),
+            style: tileStyle(missing.length ? "blue" : "gray"),
             icon: <SearchX className="size-4.5" />,
             title: "Boards going missing",
             question: "Boards the job system says no longer exist.",
@@ -367,10 +367,10 @@ function HealthSection({ stats, names }: { stats: AdminStats; names: Map<string,
             count: missing.length,
             panelNote: "most misses first",
             panel: missing.map((company) => (
-              <li key={`${company.source}/${company.board}`} className={cn("flex items-center gap-3 rounded-lg p-4", EVAL_STYLES.blue.run)}>
-                <span className="min-w-0 flex-1 truncate">
-                  <span className="font-medium">{company.name}</span>{" "}
-                  <span className="font-mono text-xs text-muted-foreground" title={`${company.source}/${company.board}`}>
+              <li key={`${company.source}/${company.board}`} className="flex items-center gap-3 py-4">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{company.name}</span>
+                  <span className="block font-mono text-xs text-muted-foreground" title={`${company.source}/${company.board}`}>
                     {company.source}
                   </span>
                 </span>
@@ -808,41 +808,31 @@ const EVAL_ORDER = ["labels", "injection", "ranking", "consistency"];
 
 const EVAL_STYLES = {
   violet: {
-    tile: "border-violet-200 bg-violet-50/50 dark:border-violet-900/60 dark:bg-violet-950/25",
     text: "text-violet-700 dark:text-violet-300",
     bar: "bg-violet-500",
-    run: "bg-violet-100/60 dark:bg-violet-900/20",
     ring: "ring-2 ring-violet-500/70",
   },
   teal: {
-    tile: "border-teal-200 bg-teal-50/50 dark:border-teal-900/60 dark:bg-teal-950/25",
     text: "text-teal-700 dark:text-teal-300",
     bar: "bg-teal-500",
-    run: "bg-teal-100/60 dark:bg-teal-900/20",
     ring: "ring-2 ring-teal-500/70",
   },
   blue: {
-    tile: "border-sky-200 bg-sky-50/50 dark:border-sky-900/60 dark:bg-sky-950/25",
     text: "text-sky-700 dark:text-sky-300",
     bar: "bg-sky-500",
-    run: "bg-sky-100/60 dark:bg-sky-900/20",
     ring: "ring-2 ring-sky-500/70",
   },
   amber: {
-    tile: "border-amber-200 bg-amber-50/50 dark:border-amber-900/60 dark:bg-amber-950/25",
     text: "text-amber-800 dark:text-amber-300",
     bar: "bg-amber-500",
-    run: "bg-amber-100/60 dark:bg-amber-900/20",
     ring: "ring-2 ring-amber-500/70",
   },
   rose: {
-    tile: "border-rose-200 bg-rose-50/50 dark:border-rose-900/60 dark:bg-rose-950/25",
     text: "text-rose-700 dark:text-rose-300",
     bar: "bg-rose-500",
-    run: "bg-rose-100/60 dark:bg-rose-900/20",
     ring: "ring-2 ring-rose-500/70",
   },
-  gray: { tile: "bg-muted/40", text: "text-foreground", bar: "bg-muted-foreground", run: "bg-muted/60", ring: "ring-2 ring-foreground/40" },
+  gray: { text: "text-foreground", bar: "bg-muted-foreground", ring: "ring-2 ring-foreground/40" },
 } as const;
 
 const EVAL_INFO: Record<string, { tone: keyof typeof EVAL_STYLES; icon: LucideIcon; question: string; how: string }> = {
@@ -881,7 +871,7 @@ function EvalTile({ name, runs }: { name: string; runs: AdminStats["evals"] }) {
   const latest = runs[0];
   const metrics = latest.metrics as EvalMetrics;
   return (
-    <div className={cn("rounded-xl border p-5", style.tile)}>
+    <div className="rounded-xl border bg-card p-5">
       <div className="flex items-start gap-3">
         {Icon && (
           <span aria-hidden className={cn("flex size-9 shrink-0 items-center justify-center rounded-lg", TONES[info.tone as Tone])}>
@@ -913,7 +903,7 @@ function EvalTile({ name, runs }: { name: string; runs: AdminStats["evals"] }) {
         </summary>
         <ul className="mt-3 space-y-3">
           {runs.map((run) => (
-            <li key={run.created_at} className={cn("rounded-lg p-4", style.run)} title={evalSummary(run)}>
+            <li key={run.created_at} className="rounded-lg bg-muted/50 p-4" title={evalSummary(run)}>
               <EvalResult metrics={run.metrics as EvalMetrics} style={style} />
               <p className="mt-2 text-xs text-muted-foreground">{evalDetails(run)}</p>
             </li>
@@ -1084,7 +1074,7 @@ function VitalTile({ info, rows }: { info: (typeof VITAL_INFO)[number]; rows: Ad
   const poorCount = rows.filter((row) => band(row.p75) === "poor").length;
   const worst = rows.reduce<(typeof rows)[number] | undefined>((max, row) => (!max || row.p75 > max.p75 ? row : max), undefined);
   return (
-    <div className={cn("rounded-xl border p-5", style.tile)}>
+    <div className="rounded-xl border bg-card p-5">
       <div className="flex items-start gap-3">
         <span aria-hidden className={cn("flex size-9 shrink-0 items-center justify-center rounded-lg", TONES[info.tone])}>
           <Icon className="size-4.5" />
@@ -1146,7 +1136,7 @@ function VitalTile({ info, rows }: { info: (typeof VITAL_INFO)[number]; rows: Ad
           </summary>
           <ul className="mt-3 space-y-2">
             {rows.map((row) => (
-              <li key={row.page} className={cn("rounded-lg px-4 py-3", style.run)}>
+              <li key={row.page} className="rounded-lg bg-muted/50 px-4 py-3">
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="font-medium">{row.page}</span>
                   <span className={cn("font-semibold tabular-nums", BAND_TEXT[band(row.p75)])}>{format(row.p75)}</span>
@@ -1172,5 +1162,5 @@ function VitalTile({ info, rows }: { info: (typeof VITAL_INFO)[number]; rows: Ad
 
 function tileStyle(tone: Tone & keyof typeof EVAL_STYLES): TileStyle {
   const style = EVAL_STYLES[tone];
-  return { tile: style.tile, text: style.text, ring: style.ring, badge: TONES[tone] };
+  return { text: style.text, ring: style.ring, badge: TONES[tone] };
 }

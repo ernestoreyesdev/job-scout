@@ -6,7 +6,7 @@ import { useId, useState, type ReactNode } from "react";
 import { CopyButton } from "@/components/copy-button";
 import { cn } from "@/lib/utils";
 
-export type TileStyle = { tile: string; text: string; ring: string; badge: string };
+export type TileStyle = { text: string; ring: string; badge: string };
 
 export type PanelTile = {
   id: string;
@@ -37,7 +37,7 @@ export function TilePanels({ tiles }: { tiles: PanelTile[] }) {
           return (
             <div
               key={tile.id}
-              className={cn("row-span-4 grid grid-rows-subgrid gap-y-4 rounded-xl border p-5", tile.style.tile, selected && tile.style.ring)}
+              className={cn("row-span-4 grid grid-rows-subgrid gap-y-4 rounded-xl border bg-card p-5", selected && tile.style.ring)}
             >
               <div className="flex items-start gap-3">
                 <span aria-hidden className={cn("flex size-9 shrink-0 items-center justify-center rounded-lg", tile.style.badge)}>
@@ -79,7 +79,7 @@ export function TilePanels({ tiles }: { tiles: PanelTile[] }) {
         })}
       </div>
       {open && (
-        <div id={panelId} className={cn("mt-4 rounded-xl border p-5", open.style.tile)}>
+        <div id={panelId} className="mt-4 rounded-xl border bg-card p-5">
           <div className="flex items-center gap-3">
             <span aria-hidden className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg", open.style.badge)}>
               {open.icon}
@@ -88,7 +88,7 @@ export function TilePanels({ tiles }: { tiles: PanelTile[] }) {
               {open.title} <span className="font-normal text-muted-foreground">· {open.panelNote}</span>
             </p>
           </div>
-          <ul className="mt-4 space-y-2 text-sm">{open.panel}</ul>
+          <ul className="mt-2 divide-y text-sm">{open.panel}</ul>
         </div>
       )}
     </>
@@ -105,7 +105,7 @@ export function ErrorText({ text, toggleClassName }: { text: string; toggleClass
       <div className="relative">
         <p
           className={cn(
-            "rounded-md bg-background/60 p-2 pr-9 font-mono text-xs break-words whitespace-pre-wrap text-muted-foreground",
+            "rounded-md border bg-background/60 p-2 pr-9 font-mono text-xs break-words whitespace-pre-wrap text-muted-foreground",
             !full && "line-clamp-2",
           )}
         >
