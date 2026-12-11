@@ -53,7 +53,7 @@ async function TrackerData({ searchParams }: Pick<PageProps<"/tracker">, "search
   const view = parseJobQuery(params).rated ? "rated" : "tracker";
   const resumeLoad = getPrimaryResume();
   const queryLoad = resumeLoad.then((loaded) => parseJobQuery(params, loaded?.text ? "desc" : "posted"));
-  const [resume, query, [latest], searches, companies, trackerTotal, jobs, stale, skills] = await Promise.all([
+  const [resume, query, [latest], searches, companies, trackerTotal, jobs, stale] = await Promise.all([
     resumeLoad,
     queryLoad,
     repository.listRuns(1),
@@ -62,7 +62,6 @@ async function TrackerData({ searchParams }: Pick<PageProps<"/tracker">, "search
     repository.countTrackerJobs(),
     queryLoad.then((loaded) => repository.listTrackedJobs(view, loaded.sort, loaded.page, loaded.filters)),
     resumeLoad.then((loaded) => (loaded && view === "tracker" ? repository.countStaleJobs(loaded.id, "tracker") : 0)),
-    repository.listSkills(),
   ]);
   const banner = latest?.kind === "rescore" && rescoreScope(latest) === "jobs" ? null : latest;
   const offerRescore = !query.rated && stale > 0 && !(banner?.kind === "rescore" && banner.status !== "done");
@@ -132,7 +131,6 @@ async function TrackerData({ searchParams }: Pick<PageProps<"/tracker">, "search
                 onTracker={!query.rated}
                 currentResumeId={resume?.id ?? null}
                 resumeUploadedAt={resume?.created_at ?? null}
-                skills={skills}
               />
             </div>
             <Pager

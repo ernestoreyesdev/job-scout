@@ -11,8 +11,8 @@ import type {
   Database,
   FitLabelRow,
   JobSort,
+  GapAnswer,
   LessonRow,
-  SkillRow,
   PostingRow,
   RejectionPattern,
   RejectionPatterns,
@@ -554,16 +554,15 @@ export class JobFinderRepository {
     if (error) throw error;
   }
 
-  /** The user's answers on skills jobs ask for, by name. */
-  async listSkills(): Promise<SkillRow[]> {
-    const { data, error } = await this.client.from("skills").select("*").order("name");
+  /** Saves the user's answer on one requirement of a job, or clears it when `answer` is null. */
+  async saveGapAnswer(id: string, requirement: string, answer: GapAnswer | null): Promise<void> {
+    const { data, error } = await this.client.from("applications").select("gap_answers").eq("id", id).single();
     if (error) throw error;
-    return data;
-  }
-
-  async deleteSkill(id: string): Promise<void> {
-    const { error } = await this.client.from("skills").delete().eq("id", id);
-    if (error) throw error;
+    const answers = { ...data.gap_answers };
+    if (answer) answers[requirement] = answer;
+    else delete answers[requirement];
+    const { error: saveError } = await this.client.from("applications").update({ gap_answers: answers }).eq("id", id);
+    if (saveError) throw saveError;
   }
 }
 

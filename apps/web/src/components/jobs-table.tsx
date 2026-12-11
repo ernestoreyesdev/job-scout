@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { JobRow } from "@/components/job-row";
-import { RATED_PATH, type SkillRow, type TrackedJob } from "@/lib/db";
+import { RATED_PATH, type TrackedJob } from "@/lib/db";
 
 /**
  * The jobs on one page of the Tracker or Jobs, one card each. On the Tracker's new jobs, a job moved past new or
@@ -16,14 +16,12 @@ export function JobsTable({
   onTracker,
   currentResumeId,
   resumeUploadedAt,
-  skills,
 }: {
   jobs: TrackedJob[];
   showNotes: boolean;
   onTracker: boolean;
   currentResumeId: string | null;
   resumeUploadedAt: string | null;
-  skills: SkillRow[];
 }) {
   const [moved, setMoved] = useState<{ title: string; to: "jobs" | "rated" } | null>(null);
 
@@ -51,7 +49,6 @@ export function JobsTable({
             onLeftTracker={onTracker ? (to) => setMoved({ title: job.posting.title, to }) : undefined}
             currentResumeId={currentResumeId}
             resumeUploadedAt={resumeUploadedAt}
-            skills={skills}
           />
         ))}
       </ul>

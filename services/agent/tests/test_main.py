@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from app import main
 from app.agents.orchestrator import ImportResult, SearchResult
-from app.agents.schemas import CompanyNameRequest, GapAnalysis, GapItem, JobHeading, SearchRule, SkillAnswer
+from app.agents.schemas import CompanyNameRequest, GapAnalysis, GapItem, JobHeading, SearchRule
 from app.auth import CurrentUser, admin_user
 from app.db import Rest, check
 from app.runs import RUN_FAILED
@@ -142,8 +142,6 @@ class JobRest(FakeRest):
             return [self.application] if self.application else []
         if table == "api_credentials":
             return [{"ciphertext": "secret"}]
-        if table == "skills":
-            return [{"name": "Kubernetes"}]
         return [{"text": "Python developer, 8 years."}]
 
 
@@ -179,15 +177,11 @@ def test_gap_analysis_is_saved_on_the_application(monkeypatch: pytest.MonkeyPatc
     )
     db = JobRest({"id": "app-1", "posting": POSTING})
 
-    seen: list[list[str]] = []
+    result = call_job_endpoint(
+        monkeypatch, main.post_gap_analysis, db, analyze_gaps=lambda client, model, resume, posting: analysis
+    )
 
-    def analyze(client: Any, model: str, resume: str, posting: Posting, skills: list[str]) -> GapAnalysis:
-        seen.append(skills)
-        return analysis
-
-    result = call_job_endpoint(monkeypatch, main.post_gap_analysis, db, analyze_gaps=analyze)
-
-    assert result["gap_analysis"] == analysis.model_dump() and seen == [["Kubernetes"]]
+    assert result["gap_analysis"] == analysis.model_dump()
     [(table, filters, patch)] = db.updates
     assert (table, filters) == ("applications", {"id": "eq.app-1"})
     assert patch["gap_analysis"] == analysis.model_dump() and patch["gap_analyzed_at"]
@@ -897,37 +891,3 @@ def test_renaming_a_company_renames_jobs_added_by_hand_under_its_old_name(monkey
     rename(monkeypatch, db, "Acme Corp")
 
     assert db.updates[-1] == ("postings", {"id": "in.(p-1)"}, {"company": "Acme Corp"})
-
-
-def answer_skill(monkeypatch: pytest.MonkeyPatch, body: SkillAnswer, db: JobRest) -> tuple[dict[str, Any], list[tuple[str, str | None]]]:
-    """Posts `body` to the skills endpoint; returns its answer and the skill and note each resume line was written from."""
-    written: list[tuple[str, str | None]] = []
-
-    def line(client: Any, model: str, resume: str, skill: str, detail: str | None) -> str:
-        written.append((skill, detail))
-        return f"Used {skill}."
-
-    monkeypatch.setattr(main, "user_db", lambda settings, token: db)
-    monkeypatch.setattr(main, "service_db", lambda settings: db)
-    monkeypatch.setattr(main, "decrypt", lambda ciphertext, key: "key")
-    monkeypatch.setattr(main, "make_client", lambda key: None)
-    monkeypatch.setattr(main, "resume_line", line)
-    monkeypatch.setattr(db, "insert", lambda table, row, on_conflict=None, select=None: db.inserts.append((table, row)) or [row])
-    settings = fake_settings(agent_encryption_key="k", analysis_model="claude-haiku-5-5")
-    return main.post_skill(body, fake_user(id="u", access_token="t"), settings), written
-
-
-def test_a_skill_the_user_has_is_saved_with_a_resume_line_from_their_note(monkeypatch: pytest.MonkeyPatch):
-    db = JobRest(None)
-
-    saved, written = answer_skill(monkeypatch, SkillAnswer(name=" Kubernetes ", has=True, detail=" ran staging on EKS "), db)
-
-    assert written == [("Kubernetes", "ran staging on EKS")]
-    assert saved == {"user_id": "u", "name": "Kubernetes", "has": True, "detail": "ran staging on EKS", "line": "Used Kubernetes."}
-    assert [table for table, _ in db.inserts] == ["skills"]
-
-
-def test_a_skill_the_user_does_not_have_is_saved_without_a_resume_line(monkeypatch: pytest.MonkeyPatch):
-    saved, written = answer_skill(monkeypatch, SkillAnswer(name="Go", has=False), JobRest(None))
-
-    assert written == [] and saved["has"] is False and saved["line"] is None

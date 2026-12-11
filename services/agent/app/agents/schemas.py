@@ -191,9 +191,6 @@ class GapItem(BaseModel):
             "requirement, how to address it honestly. Never claim experience the resume doesn't state."
         )
     )
-    skill: str | None = Field(
-        default=None, description="Exactly one of the candidate's listed skills this requirement asks for; null when none does."
-    )
 
 
 class GapAnalysis(BaseModel):
@@ -285,18 +282,3 @@ class RejectionPatterns(BaseModel):
 
 class CompanyNameRequest(BaseModel):
     name: str = Field(min_length=1, max_length=MAX_FIELD_LENGTH)
-
-
-class SkillAnswer(BaseModel):
-    name: str = Field(min_length=1, max_length=200)
-    has: bool
-    detail: str | None = Field(default=None, max_length=300)
-
-
-class ResumeLine(BaseModel):
-    line: str = Field(
-        description=(
-            "One resume bullet showing the skill, in the resume's own voice and tense, using only what the resume and the "
-            "candidate's note state. No more than 30 words."
-        )
-    )
