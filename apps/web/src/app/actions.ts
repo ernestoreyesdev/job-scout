@@ -13,6 +13,7 @@ import {
   MAX_FIELD_LENGTH,
   MAX_IMPORT_ENTRY_LENGTH,
   MAX_LESSON_LENGTH,
+  MAX_SKILL_DETAIL_LENGTH,
   MAX_JOBS_PER_SEARCH,
   MAX_JOB_PDF_MB,
   MAX_YEARS_EXPERIENCE,
@@ -29,6 +30,7 @@ import {
   type RunSummary,
   type RescoreScope,
   type SearchRuleInput,
+  type SkillRow,
   type ThemeRow,
   type TrackedJob,
   type WorkplaceTypeRow,
@@ -488,4 +490,20 @@ export async function saveRequirements(formData: FormData): Promise<ActionResult
 
 function answer(value: FormDataEntryValue | null): boolean | null {
   return value === "yes" ? true : value === "no" ? false : null;
+}
+
+/** Saves whether the user has a skill a job asks for, with where they used it; one they have gets a resume line. */
+export async function answerSkill(name: string, has: boolean, detail: string): Promise<ActionResult> {
+  return run(["/tracker", "/jobs"], async () => {
+    if (detail.length > MAX_SKILL_DETAIL_LENGTH) throw new Error(`Keep it under ${MAX_SKILL_DETAIL_LENGTH} characters.`);
+    await callAgent<SkillRow>("/skills", { method: "POST", body: { name, has, detail: detail.trim() || null } });
+  });
+}
+
+/** Forgets the user's answer on a skill, on every job that asks for it. */
+export async function removeSkill(id: string): Promise<ActionResult> {
+  return run(["/tracker", "/jobs"], async () => {
+    const { repository } = await getSignedInSource();
+    await repository.deleteSkill(id);
+  });
 }

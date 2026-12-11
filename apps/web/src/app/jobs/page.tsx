@@ -38,12 +38,13 @@ async function JobsData({ searchParams }: Pick<PageProps<"/jobs">, "searchParams
   // Rated jobs moved to the Tracker; older links still land there.
   if (query.rated) redirect(RATED_PATH);
   const resumeLoad = getPrimaryResume();
-  const [resume, jobs, companies, runs, stale] = await Promise.all([
+  const [resume, jobs, companies, runs, stale, skills] = await Promise.all([
     resumeLoad,
     repository.listTrackedJobs("jobs", query.sort, query.page, query.filters),
     repository.listTrackedCompanies("jobs"),
     repository.listRuns(1),
     resumeLoad.then((loaded) => (loaded ? repository.countStaleJobs(loaded.id, "jobs") : 0)),
+    repository.listSkills(),
   ]);
   const rescoreRun =
     runs[0]?.kind === "rescore" && rescoreScope(runs[0]) === "jobs" && runs[0].status !== "done" ? runs[0] : null;
@@ -75,6 +76,7 @@ async function JobsData({ searchParams }: Pick<PageProps<"/jobs">, "searchParams
               onTracker={false}
               currentResumeId={resume?.id ?? null}
               resumeUploadedAt={resume?.created_at ?? null}
+              skills={skills}
             />
           </div>
           <Pager

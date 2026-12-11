@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app.agents.discovery.agent import name_companies
-from app.agents.gap_analysis.agent import GapAnalysisError, analyze_gaps
+from app.agents.gap_analysis.agent import GapAnalysisError, analyze_gaps, resume_line
 from app.agents.job_pdf.agent import JobPdfError, read_job_heading
 from app.agents.lessons.agent import MIN_JOBS, LessonsError, relearn, signal_jobs
 from app.agents.orchestrator import (
@@ -44,6 +44,7 @@ from app.agents.schemas import (
     RescoreRequest,
     RunError,
     SearchRule,
+    SkillAnswer,
 )
 from app.auth import CurrentUser, admin_user, current_user
 from app.config import Settings, get_settings
@@ -318,9 +319,10 @@ def post_gap_analysis(application_id: str, user: User, settings: Config) -> dict
     )
     if not rows:
         raise HTTPException(404, "Job not found.")
+    skills = [row["name"] for row in db.select("skills", {"select": "name", "order": "name"})]
     client, resume_text, calls = claude_and_resume(user, settings)
     try:
-        analysis = analyze_gaps(client, settings.analysis_model, resume_text, with_edits(rows[0]))
+        analysis = analyze_gaps(client, settings.analysis_model, resume_text, with_edits(rows[0]), skills)
     except (GapAnalysisError, anthropic.APIError) as error:
         raise HTTPException(502, f"Couldn't analyze this job: {error}")
     finally:
@@ -784,3 +786,26 @@ def put_company_name(company_id: str, body: CompanyNameRequest, admin: Admin, se
     if ids:
         service.update("postings", {"id": f"in.({','.join(ids)})"}, {"company": name})
     return {"name": name}
+
+
+@app.post("/skills")
+def post_skill(body: SkillAnswer, user: User, settings: Config) -> dict[str, Any]:
+    """Saves whether the user has a skill a job asks for; one they have gets a resume line written from their note."""
+    import anthropic
+
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(422, "Name the skill.")
+    detail = (body.detail or "").strip() or None
+    line = None
+    if body.has:
+        client, resume_text, calls = claude_and_resume(user, settings)
+        try:
+            line = resume_line(client, settings.analysis_model, resume_text, name, detail)
+        except (GapAnalysisError, anthropic.APIError) as error:
+            raise HTTPException(502, f"Couldn't write the resume line: {error}")
+        finally:
+            calls.save(service_db(settings))
+    row = {"user_id": user.id, "name": name, "has": body.has, "detail": detail, "line": line}
+    [saved] = user_db(settings, user.access_token).insert("skills", row, on_conflict="user_id,name", select="id,name,has,detail,line")
+    return saved

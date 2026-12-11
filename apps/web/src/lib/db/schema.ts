@@ -202,7 +202,7 @@ export type ApplicationRow = {
   updated_at: string;
 };
 
-export type GapItem = { requirement: string; evidence: string; suggestion: string };
+export type GapItem = { requirement: string; evidence: string; suggestion: string; skill?: string | null };
 
 /** A job's requirements sorted against the resume, with how to talk about each. */
 export type GapAnalysis = { covered: GapItem[]; weak: GapItem[]; missing: GapItem[] };
@@ -489,6 +489,12 @@ export type Database = {
         Update: never;
         Relationships: [];
       };
+      skills: {
+        Row: SkillRow;
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       lessons: {
         Row: LessonRow;
         Insert: Pick<LessonRow, "user_id" | "text" | "source">;
@@ -531,3 +537,17 @@ export type RejectionPattern = { pattern: string; jobs: string[]; suggestion: st
 
 /** Themes shared by several rejected applications, each naming its jobs as "Title at Company". */
 export type RejectionPatterns = { patterns: RejectionPattern[] };
+
+export const MAX_SKILL_DETAIL_LENGTH = 300;
+
+/** The user's answer on whether they have a skill a job asks for, with the resume line written for one they have. */
+export type SkillRow = {
+  id: string;
+  user_id: string;
+  name: string;
+  has: boolean;
+  detail: string | null;
+  line: string | null;
+  created_at: string;
+  updated_at: string;
+};

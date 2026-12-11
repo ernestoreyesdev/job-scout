@@ -6,7 +6,9 @@ import {
   ChevronDown,
   Clock,
   ExternalLink,
+  Lightbulb,
   Minus,
+  Plus,
   Target,
   ThumbsDown,
   ThumbsUp,
@@ -17,9 +19,10 @@ import {
 } from "lucide-react";
 import { useState, type MouseEvent, type ReactNode } from "react";
 
-import { analyzeGaps, deleteApplication, updateApplication } from "@/app/actions";
+import { analyzeGaps, answerSkill, deleteApplication, removeSkill, updateApplication } from "@/app/actions";
 import { EditJob } from "@/components/edit-job";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -31,10 +34,13 @@ import {
   WORKPLACE_LABELS,
   type ApplicationStatusRow,
   type FitLabelRow,
+  MAX_SKILL_DETAIL_LENGTH,
   type GapItem,
+  type SkillRow,
   type TrackedJob,
 } from "@/lib/db";
 import { ISO_DAY } from "@/lib/format";
+import { recommendations, type GapMark, type Recommendations } from "@/lib/recommendations";
 import { SOURCE_LABELS } from "@/lib/sources";
 import { useAction } from "@/lib/use-action";
 import { cn } from "@/lib/utils";
@@ -65,12 +71,16 @@ const MONEY_FORMATS = new Map<string, Intl.NumberFormat>();
 const SHORT_WORDS = new Set(["NEW", "THE", "AND", "FOR", "OF", "IN", "AT", "TO", "SAN", "LOS", "LAS", "ALL", "ANY"]);
 const CONTROLS = "a, button, input, textarea, select, [role='combobox'], [role='option']";
 
+const NO_SKILLS: SkillRow[] = [];
+
 const CHIP = "inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs text-foreground/80";
 const FIELD_LABEL = "text-xs text-muted-foreground";
+const GROUP_LABEL = "text-xs font-medium text-muted-foreground";
 
 /**
- * One tracked job as a card: its score, title and company line, status and rating. Clicking the card opens Job, Fit
- * and Progress sections, each folded to a summary line until opened. Thumbs up or down rates the fit, and clicking the
+ * One tracked job as a card: its score, title and company line, status and rating. Clicking the card opens Job, Fit,
+ * Recommendations and Progress sections, each folded to a summary line until opened. Recommendations act on the gap
+ * analysis with the user's answers in `skills`. Thumbs up or down rates the fit, and clicking the
  * active one clears it. `onLeftTracker` runs when a save takes the job off the Tracker, saying where it went: to Rated
  * when it's still new, and to Jobs otherwise. `readOnly` shows the job without its actions. A gap analysis made before
  * `resumeUploadedAt` is tagged as made with an older resume.
@@ -82,6 +92,7 @@ export function JobRow({
   currentResumeId,
   resumeUploadedAt = null,
   readOnly = false,
+  skills = NO_SKILLS,
 }: {
   job: TrackedJob;
   showNotes: boolean;
@@ -89,6 +100,7 @@ export function JobRow({
   currentResumeId: string | null;
   resumeUploadedAt?: string | null;
   readOnly?: boolean;
+  skills?: SkillRow[];
 }) {
   const { run, pending, error } = useAction();
   const [expanded, setExpanded] = useState(false);
@@ -189,6 +201,16 @@ export function JobRow({
       : job.fit_score === null
         ? "Not scored yet"
         : "";
+  const advice = analysis ? recommendations(analysis, skills, job.gap_analyzed_at) : null;
+  const adviceSummary = advice
+    ? [
+        advice.add.length > 0 && `${advice.add.length} to add to your resume`,
+        advice.ask.length > 0 && `${advice.ask.length} to answer`,
+        advice.talk.length > 0 && `${advice.talk.length} to talk about`,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
   const fitWarnings = [staleResume && "Scored with an older resume", staleGaps && "Analyzed with an older resume"].filter(
     (label): label is string => Boolean(label),
   );
@@ -368,11 +390,16 @@ export function JobRow({
           >
             {job.fit_summary && <p className="text-[13px] text-muted-foreground">{job.fit_summary}</p>}
             {analysis ? (
-              <GapItems analysis={analysis} />
+              <GapItems analysis={analysis} lacking={advice?.lacking ?? new Set()} />
             ) : (
               (job.strengths.length > 0 || job.gaps.length > 0) && <FitItems strengths={job.strengths} gaps={job.gaps} />
             )}
           </JobSection>
+          {advice && !readOnly && adviceSummary && (
+            <JobSection Icon={Lightbulb} title="Recommendations" summary={adviceSummary}>
+              <RecommendationItems advice={advice} />
+            </JobSection>
+          )}
           <JobSection
             Icon={Clock}
             title="Progress"
@@ -587,7 +614,7 @@ function FitItems({ strengths, gaps }: { strengths: string[]; gaps: string[] }) 
  * A gap analysis as one list: missing requirements first, then weak, then covered, with covered ones folded into
  * "+N more covered". Each opens to what the resume shows and how to talk about it, one at a time.
  */
-function GapItems({ analysis }: { analysis: NonNullable<TrackedJob["gap_analysis"]> }) {
+function GapItems({ analysis, lacking }: { analysis: NonNullable<TrackedJob["gap_analysis"]>; lacking: Set<string> }) {
   const [allCovered, setAllCovered] = useState(false);
   const [openRow, setOpenRow] = useState<string | null>(null);
   const rows = (["missing", "weak", "covered"] as const).flatMap((mark) =>
@@ -598,7 +625,16 @@ function GapItems({ analysis }: { analysis: NonNullable<TrackedJob["gap_analysis
       <ul className="divide-y border-y">
         {rows.map(({ mark, item }) => {
           const key = `${mark}:${item.requirement}`;
-          return <GapItemRow key={key} item={item} mark={mark} open={openRow === key} onToggle={() => setOpenRow(openRow === key ? null : key)} />;
+          return (
+            <GapItemRow
+              key={key}
+              item={item}
+              mark={mark}
+              lacking={lacking.has(item.requirement)}
+              open={openRow === key}
+              onToggle={() => setOpenRow(openRow === key ? null : key)}
+            />
+          );
         })}
       </ul>
       {analysis.covered.length > 0 && (
@@ -610,38 +646,33 @@ function GapItems({ analysis }: { analysis: NonNullable<TrackedJob["gap_analysis
   );
 }
 
-/** One requirement with its mark, opening to what the resume shows and how to talk about it. */
+/** One requirement with its mark, opening to what the resume shows; dimmed when the user said they don't have it. */
 function GapItemRow({
   item,
   mark,
+  lacking,
   open,
   onToggle,
 }: {
   item: GapItem;
   mark: keyof typeof GAP_MARKS;
+  lacking: boolean;
   open: boolean;
   onToggle: () => void;
 }) {
   const { Icon, tone } = GAP_MARKS[mark];
   return (
-    <li>
+    <li className={cn(lacking && "opacity-60")}>
       <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-start gap-2 py-2 text-left">
         <Icon className={cn("mt-0.5 size-4 shrink-0", tone)} aria-label={mark} />
         <span className="flex-1 font-medium">{item.requirement}</span>
+        {lacking && <span className={CHIP}>you don&apos;t have this</span>}
         <ChevronDown className={cn("mt-0.5 size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} aria-hidden />
       </button>
       {open && (
-        <div className="max-w-prose space-y-2.5 pb-3 pl-6 text-[13px] text-muted-foreground">
-          {item.evidence && (
-            <div>
-              <p className={cn("text-xs font-medium", tone)}>Resume shows</p>
-              <p>{item.evidence}</p>
-            </div>
-          )}
-          <div>
-            <p className={cn("text-xs font-medium", tone)}>How to talk about it</p>
-            <p>{item.suggestion}</p>
-          </div>
+        <div className="max-w-prose pb-3 pl-6 text-[13px] text-muted-foreground">
+          <p className={cn("text-xs font-medium", tone)}>Resume shows</p>
+          <p>{item.evidence || "Nothing about it."}</p>
         </div>
       )}
     </li>
@@ -654,4 +685,131 @@ function sourceLabel(job: TrackedJob): string {
   const found = SOURCE_LABELS[job.posting.source] ?? job.posting.source;
   const linked = job.posting.linked_source;
   return linked ? `${SOURCE_LABELS[linked] ?? linked}, found on ${found}` : found;
+}
+
+/** A job's recommendations: resume lines to add, requirements to answer, and how to talk about the rest. */
+function RecommendationItems({ advice }: { advice: Recommendations }) {
+  return (
+    <div className="space-y-4 text-sm">
+      {advice.add.length > 0 && (
+        <div>
+          <p className={GROUP_LABEL}>Add to your resume</p>
+          <ul className="mt-1.5 divide-y rounded-lg border border-sky-500/30 bg-sky-500/5 px-3">
+            {advice.add.map(({ skill, earlier }) => (
+              <ResumeLineRow key={skill.id} skill={skill} earlier={earlier} />
+            ))}
+          </ul>
+        </div>
+      )}
+      {advice.ask.length > 0 && (
+        <div>
+          <p className={GROUP_LABEL}>
+            Do you have these? <span className="font-normal">Even if the resume leaves them out</span>
+          </p>
+          <ul className="mt-1 divide-y">
+            {advice.ask.map(({ mark, item }) => (
+              <AskRow key={`${mark}:${item.requirement}`} mark={mark} item={item} />
+            ))}
+          </ul>
+        </div>
+      )}
+      {advice.talk.length > 0 && (
+        <div>
+          <p className={GROUP_LABEL}>How to talk about it</p>
+          <ul className="mt-1 space-y-2.5">
+            {advice.talk.map((item) => (
+              <li key={item.requirement}>
+                <p className="font-medium">{item.requirement}</p>
+                <p className="text-[13px] text-muted-foreground">{item.suggestion}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A skill the user has with its resume line, to copy, or undo, which forgets the answer on every job. */
+function ResumeLineRow({ skill, earlier }: { skill: SkillRow; earlier: boolean }) {
+  const { run, pending, error } = useAction();
+  const [copied, setCopied] = useState(false);
+  return (
+    <li className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-start">
+      <div className="min-w-0 flex-1">
+        <p className="flex flex-wrap items-center gap-2">
+          <Plus className="size-4 shrink-0 text-sky-600 dark:text-sky-400" aria-hidden />
+          <span className="font-medium">{skill.name}</span>
+          {earlier && <span className={CHIP}>from your profile</span>}
+        </p>
+        <p className="mt-1.5 rounded-md border bg-background px-2.5 py-1.5 text-[13px]">{skill.line}</p>
+        {error && <p className="mt-1 text-xs text-destructive">{error}</p>}
+      </div>
+      <div className="flex gap-2 sm:flex-col">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => navigator.clipboard.writeText(skill.line ?? "").then(() => setCopied(true))}
+        >
+          {copied ? "Copied" : "Copy"}
+        </Button>
+        <Button variant="ghost" size="sm" disabled={pending} onClick={() => run(() => removeSkill(skill.id), "Could not undo.")}>
+          Undo
+        </Button>
+      </div>
+    </li>
+  );
+}
+
+/** A requirement the user hasn't answered; "I have this" asks where they used it before saving. */
+function AskRow({ mark, item }: { mark: GapMark; item: GapItem }) {
+  const { run, pending, error } = useAction();
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [detail, setDetail] = useState("");
+  const { Icon, tone } = GAP_MARKS[mark];
+  const name = item.skill ?? item.requirement;
+
+  function answer(has: boolean) {
+    run(() => answerSkill(name, has, has ? detail : ""), "Could not save your answer.");
+  }
+
+  return (
+    <li className="py-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Icon className={cn("size-4 shrink-0", tone)} aria-label={mark} />
+        <span className="flex-1 font-medium">{item.requirement}</span>
+        <Button variant={detailOpen ? "default" : "outline"} size="sm" disabled={pending} onClick={() => setDetailOpen(true)}>
+          I have this
+        </Button>
+        <Button variant="outline" size="sm" disabled={pending} onClick={() => answer(false)}>
+          I don&apos;t
+        </Button>
+      </div>
+      {detailOpen && (
+        <form
+          className="mt-2 flex flex-col gap-2 rounded-lg border border-sky-500/30 bg-sky-500/5 p-2.5 sm:ml-6 sm:flex-row sm:items-center"
+          onSubmit={(event) => {
+            event.preventDefault();
+            answer(true);
+          }}
+        >
+          <label htmlFor={`detail-${name}`} className="text-[13px] text-sky-700 dark:text-sky-300">
+            Where did you use it? <span className="text-muted-foreground">(optional)</span>
+          </label>
+          <Input
+            id={`detail-${name}`}
+            value={detail}
+            maxLength={MAX_SKILL_DETAIL_LENGTH}
+            onChange={(event) => setDetail(event.target.value)}
+            placeholder="e.g. ran the staging cluster on EKS"
+            className="h-8 flex-1"
+          />
+          <Button type="submit" size="sm" disabled={pending}>
+            {pending ? "Adding…" : "Add"}
+          </Button>
+        </form>
+      )}
+      {error && <p className="mt-1 pl-6 text-xs text-destructive">{error}</p>}
+    </li>
+  );
 }

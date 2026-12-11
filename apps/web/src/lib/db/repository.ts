@@ -12,6 +12,7 @@ import type {
   FitLabelRow,
   JobSort,
   LessonRow,
+  SkillRow,
   PostingRow,
   RejectionPattern,
   RejectionPatterns,
@@ -550,6 +551,18 @@ export class JobFinderRepository {
   /** Saves the user's answers to posting requirements, creating their profile row if it doesn't exist yet. */
   async saveRequirements(requirements: Requirements): Promise<void> {
     const { error } = await this.client.from("profiles").upsert({ user_id: this.userId, ...requirements });
+    if (error) throw error;
+  }
+
+  /** The user's answers on skills jobs ask for, by name. */
+  async listSkills(): Promise<SkillRow[]> {
+    const { data, error } = await this.client.from("skills").select("*").order("name");
+    if (error) throw error;
+    return data;
+  }
+
+  async deleteSkill(id: string): Promise<void> {
+    const { error } = await this.client.from("skills").delete().eq("id", id);
     if (error) throw error;
   }
 }
