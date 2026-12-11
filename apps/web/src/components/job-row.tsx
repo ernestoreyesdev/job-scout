@@ -1,10 +1,13 @@
 "use client";
 
 import {
+  Briefcase,
   Check,
   ChevronDown,
+  Clock,
   ExternalLink,
   Minus,
+  Target,
   ThumbsDown,
   ThumbsUp,
   Trash2,
@@ -12,9 +15,9 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useState, type MouseEvent, type ReactNode } from "react";
 
-import { analyzeGaps, deleteApplication, updateApplication } from "@/app/actions";
+import { analyzeGaps, deleteApplication, loadJobText, updateApplication } from "@/app/actions";
 import { EditJob } from "@/components/edit-job";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -25,6 +28,7 @@ import {
   POSSIBLE_FIT_SCORE,
   STATUS_LABELS,
   STRONG_FIT_SCORE,
+  WORKPLACE_LABELS,
   type ApplicationStatusRow,
   type FitLabelRow,
   type GapItem,
@@ -36,18 +40,17 @@ import { cn } from "@/lib/utils";
 
 const PERIODS = { year: "yr", month: "mo", week: "wk", day: "day", hour: "hr" } as const;
 
-const GOOD_TONE = "text-emerald-800 dark:text-emerald-300";
-const WEAK_TONE = "text-amber-800 dark:text-amber-300";
-const GAP_TONE = "text-rose-800 dark:text-rose-300";
-const GAP_SECTIONS = [
-  { key: "covered", title: "Covered", Icon: Check, tone: GOOD_TONE, panel: "bg-emerald-500/10" },
-  { key: "weak", title: "Weak", Icon: Minus, tone: WEAK_TONE, panel: "bg-amber-500/10" },
-  { key: "missing", title: "Missing", Icon: X, tone: GAP_TONE, panel: "bg-rose-500/10" },
-] as const;
+const GOOD_TONE = "text-emerald-700 dark:text-emerald-300";
+const WEAK_TONE = "text-amber-700 dark:text-amber-300";
+const GAP_TONE = "text-rose-700 dark:text-rose-300";
+const WARNING_TONE = "text-amber-700 dark:text-amber-300";
+const GAP_MARKS = {
+  missing: { Icon: X, tone: GAP_TONE },
+  weak: { Icon: Minus, tone: WEAK_TONE },
+  covered: { Icon: Check, tone: GOOD_TONE },
+} as const;
 
-/** Stack items shown as chips before the rest collapse into "+N". */
-const STACK_CHIPS = 4;
-/** Strengths or gaps shown before the rest collapse into "+N more". */
+/** Strengths and gaps each shown before the rest collapse into "+N more". */
 const PANEL_ITEMS = 3;
 /** A posting's age reads in weeks from WEEKS_FROM_DAYS days, and in months from MONTHS_FROM_DAYS. */
 const WEEKS_FROM_DAYS = 14;
@@ -59,17 +62,17 @@ const MAX_ACRONYM_LENGTH = 3;
 const LONG_CAPITALS = new RegExp(`[A-Z]{${MAX_ACRONYM_LENGTH + 1}}`);
 const MONEY_FORMATS = new Map<string, Intl.NumberFormat>();
 const SHORT_WORDS = new Set(["NEW", "THE", "AND", "FOR", "OF", "IN", "AT", "TO", "SAN", "LOS", "LAS", "ALL", "ANY"]);
+const CONTROLS = "a, button, input, textarea, select, [role='combobox'], [role='option']";
 
 const CHIP = "inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs text-foreground/80";
-const SECTION_LABEL = "text-xs font-medium text-muted-foreground";
-const WARNING_CHIP =
-  "inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-300";
+const FIELD_LABEL = "text-xs text-muted-foreground";
 
 /**
- * One tracked job as a card with its score, facts, fit summary, status and actions. Thumbs up or down rates the fit,
- * and clicking the active one clears it. `onLeftTracker` runs when a save takes the job off the Tracker, saying where
- * it went: to Rated when it's still new, and to Jobs otherwise. `readOnly` shows the job without its actions. A gap
- * analysis made before `resumeUploadedAt` is tagged as made with an older resume.
+ * One tracked job as a card: its score, title and company line, status and rating. Clicking the card opens Job, Fit
+ * and Progress sections, each folded to a summary line until opened. Thumbs up or down rates the fit, and clicking the
+ * active one clears it. `onLeftTracker` runs when a save takes the job off the Tracker, saying where it went: to Rated
+ * when it's still new, and to Jobs otherwise. `readOnly` shows the job without its actions. A gap analysis made before
+ * `resumeUploadedAt` is tagged as made with an older resume.
  */
 export function JobRow({
   job,
@@ -88,113 +91,108 @@ export function JobRow({
 }) {
   const { run, pending, error } = useAction();
   const [expanded, setExpanded] = useState(false);
-  const [noteOpen, setNoteOpen] = useState(false);
-  const [issueOpen, setIssueOpen] = useState(false);
-  const [mismatchOpen, setMismatchOpen] = useState(false);
-  const notesShown = showNotes && (noteOpen || Boolean(job.notes));
+  const [description, setDescription] = useState<string | null>(null);
+  const [descriptionOpen, setDescriptionOpen] = useState(false);
   const { openDays, reposted, duplicateOf, rejectionIssue, mismatches } = job.signals;
+  const { posting } = job;
   const staleResume = currentResumeId !== null && job.fit_score !== null && job.resume_id !== currentResumeId;
   const staleGaps =
     job.gap_analyzed_at !== null &&
     resumeUploadedAt !== null &&
     new Date(job.gap_analyzed_at) < new Date(resumeUploadedAt);
-  const closedOn = job.posting.closed_at ? ISO_DAY.format(new Date(job.posting.closed_at)) : null;
+  const closedOn = posting.closed_at ? ISO_DAY.format(new Date(posting.closed_at)) : null;
   const timeline = job.events.map((event) => ({
     status: event.status,
     label: event.status === "new" ? "Added" : STATUS_LABELS[event.status],
     day: ISO_DAY.format(new Date(event.changed_at)),
   }));
-  const addedByUser = job.added_by === "user";
-  const ghost = [
-    openDays !== null && openDays >= GHOST_JOB_DAYS && `Open ${openDays} days`,
-    reposted && "Reposted",
-  ].filter((label): label is string => Boolean(label));
-  const facts = postingFacts(job.posting, new Set(mismatches.map((mismatch) => mismatch.field)));
-  const stack = job.posting.tech_stack;
-  const posted = job.posting.posted_at && openDays !== null ? postedAgo(openDays) : null;
-  const chips = [
-    addedByUser && (
-      <span key="chip:added" className={CHIP}>
-        Added by you
-      </span>
-    ),
-    closedOn && (
-      <span key="chip:closed" className="inline-flex items-center rounded-full bg-destructive/10 px-2 py-0.5 text-xs text-destructive">
-        Closed since {closedOn}
-      </span>
-    ),
-    ...facts.map((fact) => (
-      <span key={`fact:${fact}`} className={CHIP}>
-        {fact}
-      </span>
-    )),
-    ...stack.slice(0, STACK_CHIPS).map((tool) => (
-      <span key={`tool:${tool}`} className={CHIP}>
-        {tool}
-      </span>
-    )),
-    stack.length > STACK_CHIPS && (
-      <span key="chip:more" className="px-1 py-0.5 text-xs text-muted-foreground" title={stack.slice(STACK_CHIPS).join(", ")}>
-        +{stack.length - STACK_CHIPS}
-      </span>
-    ),
-    ...ghost.map((label) => (
-      <span key={`ghost:${label}`} className={WARNING_CHIP} title="A common sign of a ghost job">
-        {label}
-      </span>
-    )),
-    staleResume && (
-      <span key="chip:stale" className={WARNING_CHIP}>
-        Scored with an older resume
-      </span>
-    ),
-    staleGaps && (
-      <span key="chip:staleGaps" className={WARNING_CHIP}>
-        Analyzed with an older resume
-      </span>
-    ),
-    rejectionIssue && (
-      <button
-        key="chip:rejectionIssue"
-        type="button"
-        className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-xs text-rose-800 dark:bg-rose-950 dark:text-rose-300"
-        title={`Possible issue: ${rejectionIssue.pattern}\nThis job asks for: ${rejectionIssue.matched}`}
-        aria-expanded={issueOpen}
-        onClick={() => setIssueOpen(!issueOpen)}
-      >
-        <TriangleAlert className="size-3" />
-        Matches a rejection issue
-      </button>
-    ),
-    ...mismatches.map((mismatch) => (
-      <button
-        key={`mismatch:${mismatch.field}`}
-        type="button"
-        className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-300"
-        title="This job's requirement doesn't match the answers on the Resume page"
-        aria-expanded={mismatchOpen}
-        onClick={() => setMismatchOpen(!mismatchOpen)}
-      >
-        <TriangleAlert className="size-3" />
-        {mismatch.label}
-      </button>
-    )),
-    duplicateOf && (
-      <span key="chip:duplicate" className={`${WARNING_CHIP} gap-1.5`} title="You track another job with the same company and title">
-        Possible duplicate, other copy {duplicateOf}
-        {!readOnly && (
-          <button
-            type="button"
-            className="underline underline-offset-2 hover:no-underline disabled:opacity-50"
-            onClick={() => save("notDuplicate", "true")}
-            disabled={pending}
-          >
-            Not a duplicate
-          </button>
-        )}
-      </span>
-    ),
-  ].filter(Boolean);
+  const latest = timeline.at(-1);
+  const posted = posting.posted_at && openDays !== null ? postedAgo(openDays) : null;
+  const ghostDays = openDays !== null && openDays >= GHOST_JOB_DAYS ? openDays : null;
+  const salary = salaryLabel(posting);
+
+  const warnings: { label: string; detail: ReactNode; danger?: boolean }[] = [
+    ...(closedOn ? [{ label: `Closed since ${closedOn}`, detail: `The posting closed on ${closedOn}.`, danger: true }] : []),
+    ...(ghostDays !== null
+      ? [{ label: `Open ${ghostDays} days`, detail: `Open ${ghostDays} days, a common sign of a ghost job.` }]
+      : []),
+    ...(reposted ? [{ label: "Reposted", detail: "Reposted, a common sign of a ghost job." }] : []),
+    ...mismatches.map((mismatch) => ({
+      label: mismatch.label,
+      detail: `${mismatch.label}, which doesn't match the answers on the Resume page.`,
+    })),
+    ...(rejectionIssue
+      ? [
+          {
+            label: "Matches a rejection issue",
+            detail: `Possible issue: ${rejectionIssue.pattern}. This job asks for: ${rejectionIssue.matched}.`,
+          },
+        ]
+      : []),
+    ...(duplicateOf
+      ? [
+          {
+            label: "Possible duplicate",
+            detail: (
+              <>
+                You track another job with the same company and title: {duplicateOf}.
+                {!readOnly && (
+                  <button
+                    type="button"
+                    className="ml-2 underline underline-offset-2 hover:no-underline disabled:opacity-50"
+                    onClick={() => save("notDuplicate", "true")}
+                    disabled={pending}
+                  >
+                    Not a duplicate
+                  </button>
+                )}
+              </>
+            ),
+          },
+        ]
+      : []),
+  ];
+
+  const facts: { label: string; value: string }[] = [
+    { label: "Salary", value: salary ?? "Not stated" },
+    { label: "Workplace", value: posting.workplace_type ? WORKPLACE_LABELS[posting.workplace_type] : "Not stated" },
+    { label: "Experience", value: posting.years_experience !== null ? `${posting.years_experience}+ years` : "Not stated" },
+    {
+      label: "Visa sponsorship",
+      value: posting.visa_sponsorship === "yes" ? "Sponsors visas" : posting.visa_sponsorship === "no" ? "No sponsorship" : "Not stated",
+    },
+    ...(posting.clearance ? [{ label: "Clearance", value: posting.clearance }] : []),
+    {
+      label: "Posted",
+      value: posting.posted_at
+        ? `${ISO_DAY.format(new Date(posting.posted_at))}${openDays !== null ? `, open ${openDays} ${openDays === 1 ? "day" : "days"}` : ""}`
+        : "Not stated",
+    },
+    { label: "Source", value: job.added_by === "user" ? "Added by you" : "Found by search" },
+  ];
+
+  const jobSummary = [
+    posting.workplace_type && WORKPLACE_LABELS[posting.workplace_type],
+    posting.years_experience !== null && `${posting.years_experience}+ years`,
+    salary ?? "no salary stated",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const analysis = job.gap_analysis;
+  const fitSummary = analysis
+    ? (["missing", "weak", "covered"] as const)
+        .filter((mark) => analysis[mark].length > 0)
+        .map((mark) => `${analysis[mark].length} ${mark}`)
+        .join(", ")
+    : job.strengths.length > 0 || job.gaps.length > 0
+      ? `${job.strengths.length} ${job.strengths.length === 1 ? "strength" : "strengths"}, ${job.gaps.length} ${job.gaps.length === 1 ? "gap" : "gaps"}`
+      : job.fit_score === null
+        ? "Not scored yet"
+        : "";
+  const fitWarnings = [staleResume && "Scored with an older resume", staleGaps && "Analyzed with an older resume"].filter(
+    (label): label is string => Boolean(label),
+  );
 
   function save(field: "status" | "notes" | "fitLabel" | "notDuplicate", value: string) {
     const formData = new FormData();
@@ -212,256 +210,232 @@ export function JobRow({
     run(() => deleteApplication(job.id), "Could not delete.");
   }
 
-  const rating = !readOnly && (
-    <div className="flex gap-0.5">
-      {(["good", "bad"] as const satisfies readonly FitLabelRow[]).map((label) => {
-        const active = job.fit_label === label;
-        const Icon = label === "good" ? ThumbsUp : ThumbsDown;
-        return (
-          <Button
-            key={label}
-            variant="ghost"
-            size="icon-sm"
-            onClick={() => save("fitLabel", active ? "" : label)}
-            disabled={pending}
-            aria-pressed={active}
-            title={label === "good" ? "Good fit" : "Bad fit"}
-            aria-label={`Mark ${job.posting.title} as a ${label} fit`}
-            className={cn("text-muted-foreground", active && (label === "good" ? "text-emerald-600" : "text-destructive"))}
-          >
-            <Icon className={cn(active && "fill-current")} />
-          </Button>
-        );
-      })}
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        onClick={remove}
-        disabled={pending}
-        title="Delete from Tracker and Jobs"
-        aria-label={`Delete ${job.posting.title} from the Tracker and Jobs`}
-        className="text-muted-foreground"
-      >
-        <Trash2 />
-      </Button>
-    </div>
-  );
+  function toggleDescription() {
+    setDescriptionOpen(!descriptionOpen);
+    if (description === null) {
+      run(() => loadJobText(job.id), "Could not load the description.", (result) => setDescription(result.text?.description ?? null));
+    }
+  }
+
+  function toggleFromCard(event: MouseEvent) {
+    if (!(event.target as Element).closest(CONTROLS)) setExpanded(!expanded);
+  }
 
   return (
     <li
       className={cn(
-        "flex flex-wrap gap-x-4 gap-y-3 rounded-xl border border-l-4 bg-card p-4 text-card-foreground shadow-xs transition-shadow hover:shadow-md",
+        "rounded-xl border border-l-4 bg-card p-4 text-card-foreground shadow-xs transition-shadow hover:shadow-md",
         fitLook(job.fit_score).accent,
       )}
     >
-      <ScoreBadge score={job.fit_score} />
-      <div className="min-w-0 flex-1 basis-56">
-        {job.posting.url ? (
-          <a
-            href={job.posting.url}
-            target="_blank"
-            rel="noreferrer"
-            className="group/link inline-flex items-baseline gap-1.5 font-medium hover:underline"
-          >
-            {tidyCase(job.posting.title)}
-            <ExternalLink className="size-3.5 shrink-0 self-center text-muted-foreground group-hover/link:text-foreground" />
-          </a>
-        ) : (
-          <p className="font-medium">{tidyCase(job.posting.title)}</p>
-        )}
-        <p className="text-sm text-muted-foreground">
-          {[tidyCase(job.posting.company), job.posting.location && tidyLocation(tidyCase(job.posting.location)), posted]
-            .filter(Boolean)
-            .join(" · ")}
-        </p>
-        {chips.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5">{chips}</div>}
-        {rejectionIssue && issueOpen && (
-          <p className="mt-1.5 text-xs text-muted-foreground">
-            Possible issue: {rejectionIssue.pattern}. This job asks for: {rejectionIssue.matched}.
+      <div className="flex cursor-pointer flex-wrap items-center gap-x-4 gap-y-3" onClick={toggleFromCard}>
+        <ScoreBadge score={job.fit_score} />
+        <div className="min-w-0 flex-1 basis-56">
+          {posting.url ? (
+            <a
+              href={posting.url}
+              target="_blank"
+              rel="noreferrer"
+              className="group/link inline-flex items-baseline gap-1.5 font-medium hover:underline"
+            >
+              {tidyCase(posting.title)}
+              <ExternalLink className="size-3.5 shrink-0 self-center text-muted-foreground group-hover/link:text-foreground" />
+            </a>
+          ) : (
+            <p className="font-medium">{tidyCase(posting.title)}</p>
+          )}
+          <p className="text-sm text-muted-foreground">
+            {[tidyCase(posting.company), posting.location && tidyLocation(tidyCase(posting.location)), posted]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
-        )}
-        {mismatches.length > 0 && mismatchOpen && (
-          <p className="mt-1.5 text-xs text-muted-foreground">
-            This job&apos;s requirements don&apos;t match the answers on the Resume page:{" "}
-            {mismatches.map((mismatch) => mismatch.label).join(", ")}.
-          </p>
-        )}
-        {job.fit_summary && (
-          <p
-            className={cn("mt-2 text-[13px] text-muted-foreground", expanded ? "line-clamp-4" : "line-clamp-2")}
-            title={job.fit_summary}
-          >
-            {job.fit_summary}
-          </p>
-        )}
-        <button
-          type="button"
-          onClick={() => setExpanded(!expanded)}
-          className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
-          aria-expanded={expanded}
-        >
-          {expanded ? "Show less" : "Show more"}
-          <ChevronDown className={cn("size-3.5 transition-transform", expanded && "rotate-180")} />
-        </button>
-        {expanded && (
-          <div className="mt-3 space-y-4 border-t pt-3">
-            {timeline.length > 0 && (
-              <section>
-                <p className={SECTION_LABEL}>Timeline</p>
-                <ol className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-muted-foreground">
-                  {timeline.map((step, index) => {
-                    const look = index === timeline.length - 1 ? stepLook(step.status) : null;
-                    return (
-                      <li key={`${step.status}:${step.day}:${index}`} className="flex items-center gap-2">
-                        {index > 0 && <span className="h-px w-4 bg-border" aria-hidden />}
-                        <span className={cn("size-2 rounded-full", look?.dot ?? "bg-muted-foreground/40")} aria-hidden />
-                        <span className={look?.text}>
-                          <span className="font-medium">{step.label}</span> {step.day}
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ol>
-              </section>
+        </div>
+        <div className="flex w-full shrink-0 items-center justify-between gap-2 sm:w-auto">
+          <Select key={job.status} defaultValue={job.status} onValueChange={(value) => save("status", value)} disabled={pending || readOnly}>
+            <SelectTrigger size="sm" className="w-32 rounded-full capitalize">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {APPLICATION_STATUSES.map((status) => (
+                <SelectItem key={status} value={status} className="capitalize">
+                  {status}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <div className="flex gap-0.5">
+            {!readOnly &&
+              (["good", "bad"] as const satisfies readonly FitLabelRow[]).map((label) => {
+                const active = job.fit_label === label;
+                const Icon = label === "good" ? ThumbsUp : ThumbsDown;
+                return (
+                  <Button
+                    key={label}
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => save("fitLabel", active ? "" : label)}
+                    disabled={pending}
+                    aria-pressed={active}
+                    title={label === "good" ? "Good fit" : "Bad fit"}
+                    aria-label={`Mark ${posting.title} as a ${label} fit`}
+                    className={cn("text-muted-foreground", active && (label === "good" ? "text-emerald-600" : "text-destructive"))}
+                  >
+                    <Icon className={cn(active && "fill-current")} />
+                  </Button>
+                );
+              })}
+            {!readOnly && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={remove}
+                disabled={pending}
+                title="Delete from Tracker and Jobs"
+                aria-label={`Delete ${posting.title} from the Tracker and Jobs`}
+                className="text-muted-foreground"
+              >
+                <Trash2 />
+              </Button>
             )}
-            {!job.gap_analysis && (job.strengths.length > 0 || job.gaps.length > 0) && (
-              <div className="grid items-start gap-3 sm:grid-cols-2">
-                {job.strengths.length > 0 && <FitList title="Strengths" items={job.strengths} good />}
-                {job.gaps.length > 0 && <FitList title="Gaps" items={job.gaps} good={false} />}
-              </div>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={() => setExpanded(!expanded)}
+              aria-expanded={expanded}
+              aria-label={`${expanded ? "Hide" : "Show"} details for ${posting.title}`}
+              className="text-muted-foreground"
+            >
+              <ChevronDown className={cn("transition-transform", expanded && "rotate-180")} />
+            </Button>
+          </div>
+        </div>
+      </div>
+      {expanded && (
+        <div className="mt-4 space-y-3 sm:pl-[4.5rem]">
+          <JobSection
+            Icon={Briefcase}
+            title="Job"
+            summary={jobSummary}
+            note={warnings.length > 0 && <span className={WARNING_TONE}>{warnings.map((warning) => warning.label).join(" · ")}</span>}
+          >
+            {warnings.length > 0 && (
+              <ul className="space-y-2">
+                {warnings.map((warning) => (
+                  <li
+                    key={warning.label}
+                    className={cn(
+                      "flex gap-2 rounded-lg px-3 py-2 text-sm",
+                      warning.danger ? "bg-destructive/10 text-destructive" : cn("bg-amber-500/10", WARNING_TONE),
+                    )}
+                  >
+                    <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+                    <span>{warning.detail}</span>
+                  </li>
+                ))}
+              </ul>
             )}
-            {job.gap_analysis && (
-              <section>
-                <p className={SECTION_LABEL}>Gap analysis</p>
-                <div className="mt-1.5 space-y-2">
-                  {GAP_SECTIONS.map(({ key, ...look }) => (
-                    <GapList key={key} items={job.gap_analysis![key]} {...look} />
+            <dl className="grid grid-cols-1 gap-x-6 gap-y-3 min-[420px]:grid-cols-2 md:grid-cols-3">
+              {facts.map((fact) => (
+                <div key={fact.label}>
+                  <dt className={FIELD_LABEL}>{fact.label}</dt>
+                  <dd className="text-sm">{fact.value}</dd>
+                </div>
+              ))}
+            </dl>
+            {posting.tech_stack.length > 0 && (
+              <div>
+                <p className={FIELD_LABEL}>Skills in the posting</p>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {posting.tech_stack.map((tool) => (
+                    <span key={tool} className={CHIP}>
+                      {tool}
+                    </span>
                   ))}
                 </div>
-              </section>
-            )}
-            {notesShown && (
-              <section>
-                <p className={SECTION_LABEL}>Notes</p>
-                <Textarea
-                  className="mt-1.5"
-                  defaultValue={job.notes ?? ""}
-                  placeholder="Notes, like a recruiter's name"
-                  rows={2}
-                  autoFocus={!job.notes}
-                  onBlur={(event) => {
-                    if (event.target.value !== (job.notes ?? "")) save("notes", event.target.value);
-                    if (!event.target.value) setNoteOpen(false);
-                  }}
-                />
-              </section>
-            )}
-            {!readOnly && (
-              <div className="flex flex-wrap items-center gap-2 border-t pt-3">
-                {showNotes && !notesShown && (
-                  <Button variant="outline" size="sm" onClick={() => setNoteOpen(true)}>
-                    Add note
-                  </Button>
-                )}
-                <Button variant="outline" size="sm" onClick={analyze} disabled={pending}>
-                  {pending ? "Analyzing…" : job.gap_analysis ? "Analyze again" : "Analyze gaps"}
-                </Button>
-                {showNotes && <EditJob id={job.id} />}
-                <div className="ml-auto">{rating}</div>
               </div>
             )}
-          </div>
-        )}
-        {error && <p className="mt-2 text-sm text-destructive">{error}</p>}
-      </div>
-      <div className="flex w-full shrink-0 items-center justify-between gap-2 sm:w-auto sm:flex-col sm:items-end sm:justify-start">
-        <Select
-          key={job.status}
-          defaultValue={job.status}
-          onValueChange={(value) => save("status", value)}
-          disabled={pending || readOnly}
-        >
-          <SelectTrigger size="sm" className="w-32 rounded-full capitalize">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {APPLICATION_STATUSES.map((status) => (
-              <SelectItem key={status} value={status} className="capitalize">
-                {status}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {!expanded && rating}
-      </div>
-    </li>
-  );
-}
-
-/**
- * Short labels for the facts read from a posting: pay, clearance, visa sponsorship and experience, leaving out the
- * fields `shownAsWarnings` names.
- */
-function postingFacts(posting: TrackedJob["posting"], shownAsWarnings: Set<string>): string[] {
-  const facts: string[] = [];
-  if (posting.salary_min !== null || posting.salary_max !== null) {
-    const money = moneyFormat(posting.salary_currency ?? "USD");
-    const low = posting.salary_min ?? posting.salary_max;
-    const high = posting.salary_max ?? posting.salary_min;
-    const range = low === high ? money.format(low!) : `${money.format(low!)}–${money.format(high!)}`;
-    facts.push(posting.salary_period ? `${range}/${PERIODS[posting.salary_period]}` : range);
-  }
-  if (posting.clearance && !shownAsWarnings.has("clearance")) facts.push(`Clearance: ${posting.clearance}`);
-  if (posting.visa_sponsorship && !shownAsWarnings.has("visa_sponsorship")) {
-    facts.push(posting.visa_sponsorship === "yes" ? "Sponsors visas" : "No visa sponsorship");
-  }
-  if (posting.years_experience !== null && !shownAsWarnings.has("years_experience")) facts.push(`${posting.years_experience}+ yrs`);
-  return facts;
-}
-
-/** One gap analysis group on a tinted panel, folded to its title and count until opened, with one requirement open at a time. */
-function GapList({
-  title,
-  items,
-  Icon,
-  tone,
-  panel,
-}: {
-  title: string;
-  items: GapItem[];
-  Icon: LucideIcon;
-  tone: string;
-  panel: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const [openRow, setOpenRow] = useState<string | null>(null);
-  return (
-    <div className={cn("rounded-lg px-3 py-2 text-sm", panel)}>
-      <button
-        type="button"
-        onClick={() => setOpen(!open)}
-        disabled={items.length === 0}
-        aria-expanded={open}
-        className={cn("flex w-full items-center gap-2 text-xs font-medium", tone)}
-      >
-        <Icon className="size-3.5 shrink-0" aria-hidden />
-        {title} ({items.length})
-        {items.length > 0 && <ChevronDown className={cn("ml-auto size-3.5 transition-transform", open && "rotate-180")} aria-hidden />}
-      </button>
-      {open && (
-        <ul className="mt-2 space-y-1.5 pb-1">
-          {items.map((item) => (
-            <GapRow
-              key={item.requirement}
-              item={item}
-              tone={tone}
-              open={openRow === item.requirement}
-              onToggle={() => setOpenRow(openRow === item.requirement ? null : item.requirement)}
-            />
-          ))}
-        </ul>
+            <div>
+              <button
+                type="button"
+                onClick={toggleDescription}
+                aria-expanded={descriptionOpen}
+                className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+              >
+                {descriptionOpen ? "Hide description" : "Show description"}
+                <ChevronDown className={cn("size-3.5 transition-transform", descriptionOpen && "rotate-180")} />
+              </button>
+              {descriptionOpen && (
+                <p className="mt-2 max-h-96 overflow-y-auto whitespace-pre-line text-[13px] text-muted-foreground">
+                  {description === null ? (pending ? "Loading…" : "") : description.trim() || "No description saved for this job."}
+                </p>
+              )}
+            </div>
+          </JobSection>
+          <JobSection
+            Icon={Target}
+            title="Fit"
+            summary={fitSummary}
+            note={fitWarnings.length > 0 && <span className={WARNING_TONE}>{fitWarnings.join(" · ")}</span>}
+            action={
+              !readOnly && (
+                <Button variant="outline" size="sm" onClick={analyze} disabled={pending}>
+                  {pending ? "Analyzing…" : analysis ? "Analyze again" : "Analyze gaps"}
+                </Button>
+              )
+            }
+          >
+            {job.fit_summary && <p className="text-[13px] text-muted-foreground">{job.fit_summary}</p>}
+            {analysis ? (
+              <GapItems analysis={analysis} />
+            ) : (
+              (job.strengths.length > 0 || job.gaps.length > 0) && <FitItems strengths={job.strengths} gaps={job.gaps} />
+            )}
+          </JobSection>
+          <JobSection
+            Icon={Clock}
+            title="Progress"
+            summary={[latest && `${latest.label} ${latest.day}`, showNotes && (job.notes ? "has notes" : "no notes")]
+              .filter(Boolean)
+              .join(" · ")}
+          >
+            {timeline.length > 0 && (
+              <ol className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-muted-foreground">
+                {timeline.map((step, index) => {
+                  const look = index === timeline.length - 1 ? stepLook(step.status) : null;
+                  return (
+                    <li key={`${step.status}:${step.day}:${index}`} className="flex items-center gap-2">
+                      {index > 0 && <span className="h-px w-4 bg-border" aria-hidden />}
+                      <span className={cn("size-2 rounded-full", look?.dot ?? "bg-muted-foreground/40")} aria-hidden />
+                      <span className={look?.text}>
+                        <span className="font-medium">{step.label}</span> {step.day}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+            {showNotes && (
+              <Textarea
+                defaultValue={job.notes ?? ""}
+                placeholder="Notes, like a recruiter's name"
+                aria-label={`Notes for ${posting.title}`}
+                rows={2}
+                readOnly={readOnly}
+                onBlur={(event) => {
+                  if (event.target.value !== (job.notes ?? "")) save("notes", event.target.value);
+                }}
+              />
+            )}
+          </JobSection>
+          {showNotes && !readOnly && (
+            <div>
+              <EditJob id={job.id} />
+            </div>
+          )}
+        </div>
       )}
-    </div>
+      {error && <p className="mt-2 text-sm text-destructive">{error}</p>}
+    </li>
   );
 }
 
@@ -539,54 +513,143 @@ function stepLook(status: ApplicationStatusRow): { dot: string; text: string } {
   return { dot: "bg-foreground", text: "text-foreground" };
 }
 
-/** Strengths or gaps on a tinted panel, the first PANEL_ITEMS shown until "+N more" opens the rest. */
-function FitList({ title, items, good }: { title: string; items: string[]; good: boolean }) {
-  const [all, setAll] = useState(false);
-  const Icon = good ? Check : Minus;
-  const tone = good ? GOOD_TONE : GAP_TONE;
+/** A location with the US country name dropped from each part and repeated parts removed. */
+function tidyLocation(location: string): string {
+  return [...new Set(location.split(";").map((part) => shortLocation(part.trim())))].join("; ");
+}
+
+/** A pay range in the posting's currency, with its period when known; null when the posting states none. */
+function salaryLabel(posting: TrackedJob["posting"]): string | null {
+  if (posting.salary_min === null && posting.salary_max === null) return null;
+  const money = moneyFormat(posting.salary_currency ?? "USD");
+  const low = posting.salary_min ?? posting.salary_max!;
+  const high = posting.salary_max ?? posting.salary_min!;
+  const range = low === high ? money.format(low) : `${money.format(low)}–${money.format(high)}`;
+  return posting.salary_period ? `${range}/${PERIODS[posting.salary_period]}` : range;
+}
+
+/** One section of an open job card, folded to its title and summary until its header is clicked. */
+function JobSection({
+  Icon,
+  title,
+  summary,
+  note,
+  action,
+  children,
+}: {
+  Icon: LucideIcon;
+  title: string;
+  summary: string;
+  note?: ReactNode;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
   return (
-    <div className={cn("rounded-lg px-3 py-2.5 text-sm", good ? "bg-emerald-500/10" : "bg-rose-500/10")}>
-      <p className={cn("text-xs font-medium", tone)}>{title}</p>
-      <ul className="mt-1.5 space-y-1">
-        {(all ? items : items.slice(0, PANEL_ITEMS)).map((item) => (
-          <li key={item} className="flex gap-2">
-            <Icon className={cn("mt-0.5 size-3.5 shrink-0", tone)} aria-hidden />
+    <section className="rounded-xl border bg-muted/30">
+      <div
+        className="flex cursor-pointer items-center gap-3 px-4 py-3"
+        onClick={(event) => !(event.target as Element).closest(CONTROLS) && setOpen(!open)}
+      >
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+          className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 text-left"
+        >
+          <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+          <span className="text-sm font-semibold">{title}</span>
+          {summary && <span className="text-sm text-muted-foreground">· {summary}</span>}
+          {note && <span className="text-sm">{note}</span>}
+        </button>
+        {action}
+        <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} aria-hidden />
+      </div>
+      {open && <div className="space-y-4 px-4 pb-4">{children}</div>}
+    </section>
+  );
+}
+
+/** Strengths and gaps in one list, the first PANEL_ITEMS of each shown until "+N more" opens the rest. */
+function FitItems({ strengths, gaps }: { strengths: string[]; gaps: string[] }) {
+  const [all, setAll] = useState(false);
+  const shownStrengths = all ? strengths : strengths.slice(0, PANEL_ITEMS);
+  const shownGaps = all ? gaps : gaps.slice(0, PANEL_ITEMS);
+  const hidden = strengths.length + gaps.length - shownStrengths.length - shownGaps.length;
+  return (
+    <div className="text-sm">
+      <ul className="space-y-1.5">
+        {shownStrengths.map((item) => (
+          <li key={`strength:${item}`} className="flex gap-2">
+            <Check className={cn("mt-0.5 size-4 shrink-0", GOOD_TONE)} aria-label="Strength" />
+            <span>{item}</span>
+          </li>
+        ))}
+        {shownGaps.map((item) => (
+          <li key={`gap:${item}`} className="flex gap-2">
+            <Minus className={cn("mt-0.5 size-4 shrink-0", GAP_TONE)} aria-label="Gap" />
             <span>{item}</span>
           </li>
         ))}
       </ul>
-      {items.length > PANEL_ITEMS && (
-        <button type="button" onClick={() => setAll(!all)} className="mt-1.5 text-xs text-muted-foreground hover:text-foreground">
-          {all ? "Show fewer" : `+${items.length - PANEL_ITEMS} more`}
+      {(hidden > 0 || all) && strengths.length + gaps.length > 2 * PANEL_ITEMS && (
+        <button type="button" onClick={() => setAll(!all)} className="mt-2 pl-6 text-xs text-muted-foreground hover:text-foreground">
+          {all ? "Show fewer" : `+${hidden} more`}
         </button>
       )}
     </div>
   );
 }
 
-/** A location with the US country name dropped from each part and repeated parts removed. */
-function tidyLocation(location: string): string {
-  return [...new Set(location.split(";").map((part) => shortLocation(part.trim())))].join("; ");
+/**
+ * A gap analysis as one list: missing requirements first, then weak, then covered, with covered ones folded into
+ * "+N more covered". Each opens to what the resume shows and how to talk about it, one at a time.
+ */
+function GapItems({ analysis }: { analysis: NonNullable<TrackedJob["gap_analysis"]> }) {
+  const [allCovered, setAllCovered] = useState(false);
+  const [openRow, setOpenRow] = useState<string | null>(null);
+  const rows = (["missing", "weak", "covered"] as const).flatMap((mark) =>
+    (mark === "covered" && !allCovered ? [] : analysis[mark]).map((item) => ({ mark, item })),
+  );
+  return (
+    <div className="text-sm">
+      <ul className="divide-y border-y">
+        {rows.map(({ mark, item }) => {
+          const key = `${mark}:${item.requirement}`;
+          return <GapItemRow key={key} item={item} mark={mark} open={openRow === key} onToggle={() => setOpenRow(openRow === key ? null : key)} />;
+        })}
+      </ul>
+      {analysis.covered.length > 0 && (
+        <button type="button" onClick={() => setAllCovered(!allCovered)} className="mt-2 pl-6 text-xs text-muted-foreground hover:text-foreground">
+          {allCovered ? "Hide covered" : `+${analysis.covered.length} covered`}
+        </button>
+      )}
+    </div>
+  );
 }
 
-/** One requirement on its own card, opening to what the resume shows and how to talk about it. */
-function GapRow({ item, tone, open, onToggle }: { item: GapItem; tone: string; open: boolean; onToggle: () => void }) {
+/** One requirement with its mark, opening to what the resume shows and how to talk about it. */
+function GapItemRow({
+  item,
+  mark,
+  open,
+  onToggle,
+}: {
+  item: GapItem;
+  mark: keyof typeof GAP_MARKS;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const { Icon, tone } = GAP_MARKS[mark];
   return (
-    <li className="rounded-md border bg-card">
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={open}
-        className="flex w-full items-start gap-2 px-3 py-2 text-left font-medium"
-      >
-        <span className="flex-1">{item.requirement}</span>
-        <ChevronDown
-          className={cn("mt-0.5 size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")}
-          aria-hidden
-        />
+    <li>
+      <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-start gap-2 py-2 text-left">
+        <Icon className={cn("mt-0.5 size-4 shrink-0", tone)} aria-label={mark} />
+        <span className="flex-1 font-medium">{item.requirement}</span>
+        <ChevronDown className={cn("mt-0.5 size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} aria-hidden />
       </button>
       {open && (
-        <div className="max-w-prose space-y-2.5 px-3 pb-3 text-[13px] text-muted-foreground">
+        <div className="max-w-prose space-y-2.5 pb-3 pl-6 text-[13px] text-muted-foreground">
           {item.evidence && (
             <div>
               <p className={cn("text-xs font-medium", tone)}>Resume shows</p>
