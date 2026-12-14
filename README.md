@@ -118,6 +118,18 @@ Magic-link emails land in the local inbox at http://127.0.0.1:54324. Supabase St
 
 Other tasks: `npm run build`, `npm run lint`, `npm run typecheck` and `npx turbo run test` (through Turborepo), `npm run test:agent` (pytest) and `npx supabase test db --workdir infra` (pgTAP, against the local database).
 
+### Tracking evaluations in MLflow
+
+Set `MLFLOW_TRACKING_URI` to log an evaluation's settings, metrics and Claude calls to a local MLflow database. Traces hold the full prompts, resume text included, so the database stays out of git. Evaluations make paid Claude calls.
+
+```bash
+cd services/agent
+MLFLOW_TRACKING_URI=sqlite:///mlflow.db uv run --group mlflow python -m evals.injection.run
+MLFLOW_DISABLE_TELEMETRY=true uv run --group mlflow mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5001
+```
+
+The runs are at http://127.0.0.1:5001, under the `job-scout-evals` experiment.
+
 ## License
 
 Copyright 2026 Ernesto Reyes Nolasco. All rights reserved. The code is public to read, but it may not be copied, modified or reused without written permission.

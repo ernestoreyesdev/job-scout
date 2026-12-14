@@ -1,4 +1,4 @@
-"""Saves an evaluation run's results to eval_runs, where the admin page shows them over time."""
+"""Saves an evaluation run's results to eval_runs, where the admin page shows them over time, and to MLflow when it is on."""
 
 from collections import Counter
 from typing import Any
@@ -9,6 +9,7 @@ from app.agents.schemas import Usage
 from app.db import Rest
 from app.sources.base import Posting, SourceName
 from app.telemetry import CallLog, RecordingClient
+from evals.tracking import log_result, traced
 
 # Claude calls an eval makes at once.
 EVAL_CONCURRENCY = 4
@@ -27,6 +28,7 @@ def save_result(
         {"eval": eval_name, "metrics": metrics, "cost": cost, "model": model, "prompt_version": prompt_version},
         select="id",
     )
+    log_result(eval_name, metrics, cost, model, prompt_version)
 
 
 def print_cost(usage: Usage) -> None:
@@ -56,7 +58,7 @@ def busiest_account(service: Rest, rows: list[dict[str, Any]]) -> tuple[str, str
 def eval_client(api_key: str) -> tuple[RecordingClient, CallLog]:
     """A Claude client whose calls are logged for the eval's cost line."""
     calls = CallLog()
-    return RecordingClient(anthropic.Anthropic(api_key=api_key), calls), calls
+    return RecordingClient(traced(anthropic.Anthropic(api_key=api_key)), calls), calls
 
 
 def eval_posting(
