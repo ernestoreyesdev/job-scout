@@ -27,6 +27,7 @@ import {
   type ApplicationRow,
   type ApplicationStatusRow,
   type FitLabelRow,
+  type GapLevel,
   type RunSummary,
   type RescoreScope,
   type SearchRuleInput,
@@ -491,11 +492,11 @@ function answer(value: FormDataEntryValue | null): boolean | null {
   return value === "yes" ? true : value === "no" ? false : null;
 }
 
-/** Saves the user's answer on one requirement of a job, or clears it when `has` is null. */
-export async function answerGap(id: string, requirement: string, has: boolean | null, note: string): Promise<ActionResult> {
+/** Saves the user's answer on one requirement of a job, or clears it when `level` is null. */
+export async function answerGap(id: string, requirement: string, level: GapLevel | null, note: string): Promise<ActionResult> {
   return run(["/tracker", "/jobs"], async () => {
     if (note.length > MAX_GAP_NOTE_LENGTH) throw new Error(`Keep the note under ${MAX_GAP_NOTE_LENGTH} characters.`);
     const { repository } = await getSignedInSource();
-    await repository.saveGapAnswer(id, requirement, has === null ? null : { has, note: has ? note.trim() || null : null });
+    await repository.saveGapAnswer(id, requirement, level === null ? null : { level, note: level === "lacks" ? null : note.trim() || null });
   });
 }

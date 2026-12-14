@@ -11,18 +11,18 @@ describe("recommendations", () => {
   it("lists missing then weak requirements with their answers and skips covered ones", () => {
     const analysis: GapAnalysis = { covered: [item("Python")], weak: [item("Kafka")], missing: [item("Go"), item("Terraform")] };
 
-    const result = recommendations(analysis, { Go: { has: false, note: null }, Kafka: { has: true, note: "Ran it at Acme" } });
+    const result = recommendations(analysis, { Go: { level: "lacks", note: null }, Kafka: { level: "has", note: "Ran it at Acme" } });
 
-    expect(result.map(({ mark, item, answer }) => [mark, item.requirement, answer?.has ?? null])).toEqual([
-      ["missing", "Go", false],
+    expect(result.map(({ mark, item, answer }) => [mark, item.requirement, answer?.level ?? null])).toEqual([
+      ["missing", "Go", "lacks"],
       ["missing", "Terraform", null],
-      ["weak", "Kafka", true],
+      ["weak", "Kafka", "has"],
     ]);
   });
 
   it("ignores answers whose requirement the analysis no longer lists", () => {
     const analysis: GapAnalysis = { covered: [], weak: [], missing: [item("Kubernetes in production")] };
 
-    expect(recommendations(analysis, { Kubernetes: { has: true, note: null } })[0].answer).toBeNull();
+    expect(recommendations(analysis, { Kubernetes: { level: "has", note: null } })[0].answer).toBeNull();
   });
 });

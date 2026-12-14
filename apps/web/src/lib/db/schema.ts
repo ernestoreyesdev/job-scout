@@ -207,8 +207,10 @@ export type GapItem = { requirement: string; evidence: string; suggestion: strin
 
 export const MAX_GAP_NOTE_LENGTH = 300;
 
-/** The user's answer on one requirement of a job: whether they have it, with an optional note. */
-export type GapAnswer = { has: boolean; note: string | null };
+export type GapLevel = "has" | "partly" | "lacks";
+
+/** The user's answer on one requirement of a job: how much of it they have, with an optional note. */
+export type GapAnswer = { level: GapLevel; note: string | null };
 
 /** A job's requirements sorted against the resume, with how to talk about each. */
 export type GapAnalysis = { covered: GapItem[]; weak: GapItem[]; missing: GapItem[] };

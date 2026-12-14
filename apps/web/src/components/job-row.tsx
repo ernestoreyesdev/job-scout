@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   Clock,
+  Contrast,
   ExternalLink,
   Lightbulb,
   Minus,
@@ -36,6 +37,7 @@ import {
   MAX_GAP_NOTE_LENGTH,
   type GapAnswer,
   type GapItem,
+  type GapLevel,
   type TrackedJob,
 } from "@/lib/db";
 import { ISO_DAY } from "@/lib/format";
@@ -56,14 +58,20 @@ const GAP_MARKS = {
   covered: { Icon: Check, tone: GOOD_TONE },
 } as const;
 const ANSWER_MARKS = {
-  has: { Icon: Check, tone: GOOD_TONE },
-  lacks: { Icon: X, tone: "text-muted-foreground" },
+  has: { Icon: Check, tone: GOOD_TONE, label: "You have it", chip: "You have this" },
+  partly: { Icon: Contrast, tone: cn(WEAK_TONE, "[&>path]:fill-current"), label: "You have part of it", chip: "You have part of this" },
+  lacks: { Icon: X, tone: "text-muted-foreground", label: "You don't have it", chip: "You don't have this" },
+} as const;
+const NOTE_PROMPTS = {
+  has: { question: "Where did you use it?", example: "e.g. ran the staging cluster on EKS" },
+  partly: { question: "Which parts do you have?", example: "e.g. training pipelines, not distributed inference" },
 } as const;
 const RECOMMENDATION_LEGEND = [
   { ...GAP_MARKS.missing, label: "Missing from your resume" },
   { ...GAP_MARKS.weak, label: "Weak on your resume" },
-  { ...ANSWER_MARKS.has, label: "You have it" },
-  { ...ANSWER_MARKS.lacks, label: "You don't have it" },
+  ANSWER_MARKS.has,
+  ANSWER_MARKS.partly,
+  ANSWER_MARKS.lacks,
 ];
 
 /** Strengths and gaps each shown before the rest collapse into "+N more". */
@@ -210,7 +218,7 @@ export function JobRow({
   const adviceSummary = [answered > 0 && `${answered} answered`, advice.length > answered && `${advice.length - answered} to answer`]
     .filter(Boolean)
     .join(", ");
-  const lacking = new Set(advice.filter((row) => row.answer?.has === false).map((row) => row.item.requirement));
+  const levels = new Map(advice.map((row) => [row.item.requirement, row.answer?.level]));
   const fitWarnings = [staleResume && "Scored with an older resume", staleGaps && "Analyzed with an older resume"].filter(
     (label): label is string => Boolean(label),
   );
@@ -390,7 +398,7 @@ export function JobRow({
           >
             {job.fit_summary && <p className="text-[13px] text-muted-foreground">{job.fit_summary}</p>}
             {analysis ? (
-              <GapItems analysis={analysis} lacking={lacking} />
+              <GapItems analysis={analysis} levels={levels} />
             ) : (
               (job.strengths.length > 0 || job.gaps.length > 0) && <FitItems strengths={job.strengths} gaps={job.gaps} />
             )}
@@ -626,7 +634,13 @@ function FitItems({ strengths, gaps }: { strengths: string[]; gaps: string[] }) 
  * A gap analysis as one list: missing requirements first, then weak, then covered, with covered ones folded into
  * "+N more covered". Each opens to what the resume shows and how to talk about it, one at a time.
  */
-function GapItems({ analysis, lacking }: { analysis: NonNullable<TrackedJob["gap_analysis"]>; lacking: Set<string> }) {
+function GapItems({
+  analysis,
+  levels,
+}: {
+  analysis: NonNullable<TrackedJob["gap_analysis"]>;
+  levels: Map<string, GapLevel | undefined>;
+}) {
   const [allCovered, setAllCovered] = useState(false);
   const [openRow, setOpenRow] = useState<string | null>(null);
   const rows = (["missing", "weak", "covered"] as const).flatMap((mark) =>
@@ -642,7 +656,7 @@ function GapItems({ analysis, lacking }: { analysis: NonNullable<TrackedJob["gap
               key={key}
               item={item}
               mark={mark}
-              lacking={lacking.has(item.requirement)}
+              level={levels.get(item.requirement)}
               open={openRow === key}
               onToggle={() => setOpenRow(openRow === key ? null : key)}
             />
@@ -658,27 +672,28 @@ function GapItems({ analysis, lacking }: { analysis: NonNullable<TrackedJob["gap
   );
 }
 
-/** One requirement with its mark, opening to what the resume shows; dimmed when the user said they don't have it. */
+/** One requirement with its mark, opening to what the resume shows; a chip says when the user has part or none of it, and none dims it. */
 function GapItemRow({
   item,
   mark,
-  lacking,
+  level,
   open,
   onToggle,
 }: {
   item: GapItem;
   mark: keyof typeof GAP_MARKS;
-  lacking: boolean;
+  level: GapLevel | undefined;
   open: boolean;
   onToggle: () => void;
 }) {
   const { Icon, tone } = GAP_MARKS[mark];
   return (
-    <li className={cn(lacking && "opacity-60")}>
+    <li className={cn(level === "lacks" && "opacity-60")}>
       <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-start gap-2 py-2 text-left">
         <Icon className={cn("mt-0.5 size-4 shrink-0", tone)} aria-label={mark} />
         <span className="flex-1 font-medium">{item.requirement}</span>
-        {lacking && <span className={CHIP}>you don&apos;t have this</span>}
+        {level === "lacks" && <span className={CHIP}>you don&apos;t have this</span>}
+        {level === "partly" && <span className={CHIP}>you have part of this</span>}
         <ChevronDown className={cn("mt-0.5 size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} aria-hidden />
       </button>
       {open && (
@@ -701,28 +716,28 @@ function sourceLabel(job: TrackedJob): string {
 
 /**
  * One missing or weak requirement with how to talk about it and the user's answer. Unanswered, or after Change, it asks
- * whether they have it; "I have this" takes an optional note before saving.
+ * whether they have it; "I have this" and "Partly" take an optional note before saving.
  */
 function RecommendationRow({ jobId, mark, item, answer }: { jobId: string; mark: GapMark; item: GapItem; answer: GapAnswer | null }) {
   const { run, pending, error } = useAction();
   const [editing, setEditing] = useState(false);
-  const [noteOpen, setNoteOpen] = useState(false);
+  const [noteFor, setNoteFor] = useState<keyof typeof NOTE_PROMPTS | null>(null);
   const [note, setNote] = useState(answer?.note ?? "");
-  const { Icon, tone } = answer ? ANSWER_MARKS[answer.has ? "has" : "lacks"] : GAP_MARKS[mark];
-  const label = answer ? (answer.has ? "you have it" : "you don't have it") : mark;
+  const { Icon, tone } = answer ? ANSWER_MARKS[answer.level] : GAP_MARKS[mark];
+  const label = answer ? ANSWER_MARKS[answer.level].label : mark;
   const asking = answer === null || editing;
 
-  function save(has: boolean) {
-    run(() => answerGap(jobId, item.requirement, has, has ? note : ""), "Could not save your answer.", (result) => {
+  function save(level: GapLevel) {
+    run(() => answerGap(jobId, item.requirement, level, level === "lacks" ? "" : note), "Could not save your answer.", (result) => {
       if (result.ok) {
         setEditing(false);
-        setNoteOpen(false);
+        setNoteFor(null);
       }
     });
   }
 
   return (
-    <li className={cn("py-2.5", answer?.has === false && !editing && "opacity-60")}>
+    <li className={cn("py-2.5", answer?.level === "lacks" && !editing && "opacity-60")}>
       <div className="flex gap-2">
         <Icon className={cn("mt-0.5 size-4 shrink-0", tone)} aria-label={label} />
         <div className="min-w-0 flex-1">
@@ -730,7 +745,7 @@ function RecommendationRow({ jobId, mark, item, answer }: { jobId: string; mark:
           <p className="text-[13px] text-muted-foreground">{item.suggestion}</p>
           {!asking && (
             <p className="mt-1.5 flex flex-wrap items-center gap-2 text-[13px]">
-              <span className={CHIP}>{answer.has ? "You have this" : "You don't have this"}</span>
+              <span className={CHIP}>{ANSWER_MARKS[answer.level].chip}</span>
               {answer.note && <span className="text-muted-foreground">{answer.note}</span>}
               <button type="button" onClick={() => setEditing(true)} className="text-xs text-muted-foreground underline hover:text-foreground">
                 Change
@@ -739,10 +754,13 @@ function RecommendationRow({ jobId, mark, item, answer }: { jobId: string; mark:
           )}
           {asking && (
             <div className="mt-2 flex flex-wrap gap-2">
-              <Button variant={noteOpen ? "default" : "outline"} size="sm" disabled={pending} onClick={() => setNoteOpen(true)}>
+              <Button variant={noteFor === "has" ? "default" : "outline"} size="sm" disabled={pending} onClick={() => setNoteFor("has")}>
                 I have this
               </Button>
-              <Button variant="outline" size="sm" disabled={pending} onClick={() => save(false)}>
+              <Button variant={noteFor === "partly" ? "default" : "outline"} size="sm" disabled={pending} onClick={() => setNoteFor("partly")}>
+                Partly
+              </Button>
+              <Button variant="outline" size="sm" disabled={pending} onClick={() => save("lacks")}>
                 I don&apos;t
               </Button>
               {editing && (
@@ -752,23 +770,23 @@ function RecommendationRow({ jobId, mark, item, answer }: { jobId: string; mark:
               )}
             </div>
           )}
-          {asking && noteOpen && (
+          {asking && noteFor && (
             <form
               className="mt-2 flex flex-col gap-2 rounded-lg border border-sky-500/30 bg-sky-500/5 p-2.5 sm:flex-row sm:items-center"
               onSubmit={(event) => {
                 event.preventDefault();
-                save(true);
+                save(noteFor);
               }}
             >
               <label htmlFor={`note-${jobId}-${item.requirement}`} className="text-[13px] text-sky-700 dark:text-sky-300">
-                Where did you use it? <span className="text-muted-foreground">(optional)</span>
+                {NOTE_PROMPTS[noteFor].question} <span className="text-muted-foreground">(optional)</span>
               </label>
               <Input
                 id={`note-${jobId}-${item.requirement}`}
                 value={note}
                 maxLength={MAX_GAP_NOTE_LENGTH}
                 onChange={(event) => setNote(event.target.value)}
-                placeholder="e.g. ran the staging cluster on EKS"
+                placeholder={NOTE_PROMPTS[noteFor].example}
                 className="h-8 flex-1"
               />
               <Button type="submit" size="sm" disabled={pending}>
